@@ -39,8 +39,9 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.CommonTests
     /// AddOrUpdateEVSE gave the old status as the new one and the time of the call. AddOrUpdateLocation
     /// gave the EVSE as it was before, never told of EVSEs added to a location stored before, and of no
     /// change of status at all. An EVSE stored as REMOVED was removed from a location no longer stored.
-    /// AddOrUpdateEVSEs refused EVSEs older than their location. Removed EVSEs are not kept here, which the
-    /// Common API does by default.
+    /// AddOrUpdateEVSEs refused EVSEs older than their location. AddOrUpdateEVSE and TryPatchEVSE changed the
+    /// location stored before in place, and every reader saw the new EVSE under its old 'last_updated' until the
+    /// location after it was stored. Removed EVSEs are not kept here, which the Common API does by default.
     /// </remarks>
     [TestFixture]
     public class EVSEEventTests
@@ -321,6 +322,92 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.CommonTests
                 Assert.That(statusChanges.Single().Old,                      Is.EqualTo(StatusType.AVAILABLE));
                 Assert.That(statusChanges.Single().EVSE.Status,              Is.EqualTo(StatusType.CHARGING));
                 Assert.That(Stored().GetEVSE(uid1)?.Status,                  Is.EqualTo(StatusType.CHARGING));
+            });
+
+        }
+
+        #endregion
+
+
+        #region AddOrUpdateEVSE_LeavesTheLocationStoredBeforeAsItWas()
+
+        /// <summary>
+        /// The location stored before is the one every reader got: it keeps the EVSE and the 'last_updated' it had,
+        /// and the new EVSE comes with the location stored after it, never under the old 'last_updated'.
+        /// </summary>
+        [Test]
+        public async Task AddOrUpdateEVSE_LeavesTheLocationStoredBeforeAsItWas()
+        {
+
+            Assert.That((await api.AddOrUpdateLocation(ALocation(t0, AnEVSE(uid1, StatusType.AVAILABLE, t0)))).IsSuccess);
+
+            var before = Stored();
+
+            Assert.That((await api.AddOrUpdateEVSE(before, AnEVSE(uid1, StatusType.CHARGING, t0.AddMinutes(1)))).IsSuccess);
+
+            Assert.Multiple(() => {
+                Assert.That(before.GetEVSE(uid1)?.Status,                    Is.EqualTo(StatusType.AVAILABLE));
+                Assert.That(before.LastUpdated,                              Is.EqualTo(t0));
+                Assert.That(Stored(),                                        Is.Not.SameAs(before));
+                Assert.That(Stored().GetEVSE(uid1)?.Status,                  Is.EqualTo(StatusType.CHARGING));
+                Assert.That(Stored().LastUpdated,                            Is.EqualTo(t0.AddMinutes(1)));
+            });
+
+        }
+
+        #endregion
+
+        #region AddOrUpdateEVSE_RemovesNoEVSEFromTheLocationStoredBefore()
+
+        /// <summary>
+        /// An EVSE stored as REMOVED is gone from the location stored after it, not from the one stored before.
+        /// </summary>
+        [Test]
+        public async Task AddOrUpdateEVSE_RemovesNoEVSEFromTheLocationStoredBefore()
+        {
+
+            Assert.That((await api.AddOrUpdateLocation(ALocation(t0, AnEVSE(uid1, StatusType.AVAILABLE, t0),
+                                                                     AnEVSE(uid2, StatusType.AVAILABLE, t0)))).IsSuccess);
+
+            var before = Stored();
+
+            Assert.That((await api.AddOrUpdateEVSE(before, AnEVSE(uid2, StatusType.REMOVED, t0.AddMinutes(1)))).IsSuccess);
+
+            Assert.Multiple(() => {
+                Assert.That(before.  EVSEs.Select(evse => evse.UId),         Is.EquivalentTo(new[] { uid1, uid2 }));
+                Assert.That(Stored().EVSEs.Select(evse => evse.UId),         Is.EqualTo(new[] { uid1 }));
+            });
+
+        }
+
+        #endregion
+
+        #region TryPatchEVSE_LeavesTheLocationStoredBeforeAsItWas()
+
+        /// <summary>
+        /// A patched EVSE comes with the location stored after it as well, the location stored before as it was.
+        /// </summary>
+        [Test]
+        public async Task TryPatchEVSE_LeavesTheLocationStoredBeforeAsItWas()
+        {
+
+            Assert.That((await api.AddOrUpdateLocation(ALocation(t0, AnEVSE(uid1, StatusType.AVAILABLE, t0)))).IsSuccess);
+
+            var before = Stored();
+            var result = await api.TryPatchEVSE(before,
+                                                before.GetEVSE(uid1)!,
+                                                new Newtonsoft.Json.Linq.JObject(
+                                                    new Newtonsoft.Json.Linq.JProperty("status",       "CHARGING"),
+                                                    new Newtonsoft.Json.Linq.JProperty("last_updated", t0.AddMinutes(1).ToISO8601())
+                                                ));
+
+            Assert.That(result.IsSuccess, result.ErrorResponse);
+
+            Assert.Multiple(() => {
+                Assert.That(before.GetEVSE(uid1)?.Status,                    Is.EqualTo(StatusType.AVAILABLE));
+                Assert.That(before.LastUpdated,                              Is.EqualTo(t0));
+                Assert.That(Stored().GetEVSE(uid1)?.Status,                  Is.EqualTo(StatusType.CHARGING));
+                Assert.That(Stored().LastUpdated,                            Is.EqualTo(t0.AddMinutes(1)));
             });
 
         }

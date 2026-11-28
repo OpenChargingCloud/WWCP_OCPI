@@ -12235,15 +12235,18 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             }
 
 
-            // A removed EVSE is removed before the location is stored, not from the location stored before.
+            // A removed EVSE is removed before the location is stored, not from the location stored before - and on a
+            // copy of it: the location stored is the one every reader gets, and changed in place it showed the new EVSE
+            // under its old 'last_updated' until the copy was stored, to a pull with 'date_from' as well.
+            var builder = Location.ToBuilder();
+
             if (EVSE.Status != StatusType.REMOVED || KeepRemovedEVSEs(EVSE))
-                Location.SetEVSE   (EVSE);
+                builder.SetEVSE   (EVSE);
             else
-                Location.RemoveEVSE(EVSE);
+                builder.RemoveEVSE(EVSE);
 
             // Update location timestamp: the latest of the location and its EVSEs.
             // The EVSE was checked against downgrades above, the location never goes back.
-            var builder = Location.ToBuilder();
             if (EVSE.LastUpdated > builder.LastUpdated)
                 builder.LastUpdated = EVSE.LastUpdated;
             var addOrUpdateLocationResult = await AddOrUpdateLocation(
@@ -12351,14 +12354,16 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             if (patchResult.IsSuccessAndDataNotNull(out var data))
             {
 
+                // On a copy of the location stored, as in AddOrUpdateEVSE.
+                var builder = Location.ToBuilder();
+
                 if (data.Status != StatusType.REMOVED || KeepRemovedEVSEs(EVSE))
-                    Location.SetEVSE   (data);
+                    builder.SetEVSE   (data);
                 else
-                    Location.RemoveEVSE(data);
+                    builder.RemoveEVSE(data);
 
                 // Update location timestamp: the latest of the location and its EVSEs.
                 // The patch was checked against downgrades above, the location never goes back.
-                var builder = Location.ToBuilder();
                 if (data.LastUpdated > builder.LastUpdated)
                     builder.LastUpdated = data.LastUpdated;
                 await AddOrUpdateLocation(
