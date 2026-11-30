@@ -84,6 +84,37 @@ However, for production-grade interoperability and lifecycle management, the pre
 Such a structured PKI avoids the ambiguities and operational fragility of ad-hoc certificate setups. It provides predictable revocation behaviour, consistent issuance policies, and machine-verifiable authorisation logic — all of which are essential when mapping OCPI authentication to **EU CRA/NIS2-ready** security requirements.
 
 
+## OCPI over a WebSocket or over SSH
+
+Beside OCPI over HTTP, two parties may speak OCPI over a WebSocket or over
+SSH, as OCPP is spoken: `OCPINetworkingNode` connects and is connected to
+over the subprotocols `ocpi2.1.1`, `ocpi2.2.1` and `ocpi2.3.0` - each with a
+`...cbor` form, whose messages are CBOR in binary frames - and the SSH
+subsystem `ocpi@open.charging.cloud` (`OCPIWireNames`).
+
+What goes over the line are the modules of OCPI as messages
+(`OCPIMessaging`), in the frames of OCPP-J:
+
+```
+[2, "901", "GetClientInfos", { "offset": 0, "limit": 50 }]
+[3, "901", { "client_infos": [ ... ], "total_count": 120 }]
+[4, "901", "SecurityError", "...", { }]
+```
+
+A request is answered over the line it came by, by what is registered for its
+action in the version of OCPI the line speaks; a request sent waits for its
+answer, or for a timeout. Who sent it is not a token but the party of the
+login of the connection, which the node says (`OCPIMessaging.PartyOf`). The
+error codes are `NotImplemented`, `FormationViolation`, `SecurityError`,
+`NotFound` and `InternalError` from the far end, and `Unreachable`,
+`TransmissionFailed`, `Timeout` and `WrongVersion` from the sender itself.
+
+The modules so far: HubClientInfo of 2.2.1 and 2.3.0 -
+`HubClientInfoMessages`, with `PutClientInfo` (a hub tells a party, from a
+hub only) and `GetClientInfos` (a party asks a hub, with `date_from`,
+`date_to`, `offset` and `limit`).
+
+
 ## Open Data by Default
 
 This OCPI implementation includes an optional feature to enable anonymous, unauthenticated access to the VERSIONS, LOCATIONS, and TARIFFS endpoints via a simple WebAPI. By activating this feature, you can ensure compliance with regulatory requirements such as the *EU Alternative Fuels Infrastructure Regulation (AFIR)* and the *UK's Public Charge Point Regulations 2023*.

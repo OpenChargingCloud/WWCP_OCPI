@@ -41,11 +41,11 @@ namespace cloud.charging.open.protocols.OCPI.Transport
     /// </summary>
     /// <remarks>
     /// <para>
-    /// For now it holds the line and nothing more: it connects and is
-    /// connected to, over the subprotocols and the SSH subsystem of
-    /// <see cref="OCPIWireNames"/>, and both ends see the connection as up.
-    /// What goes over it - the modules of OCPI as messages rather than as calls
-    /// over HTTP - is what it is to carry next.
+    /// It connects and is connected to, over the subprotocols and the SSH
+    /// subsystem of <see cref="OCPIWireNames"/>, and what goes over the line
+    /// are the modules of OCPI as messages rather than as calls over HTTP - see
+    /// <see cref="Messaging"/>: every server and client of this node is wired
+    /// to it as it is attached or connects.
     /// </para>
     /// <para>
     /// A networking node of WWCP as OCPP's are, and routed as they are: what
@@ -55,6 +55,16 @@ namespace cloud.charging.open.protocols.OCPI.Transport
     /// </remarks>
     public class OCPINetworkingNode : AWWCPNetworkingNode
     {
+
+        #region Properties
+
+        /// <summary>
+        /// OCPI as messages over the lines of this node: the requests it
+        /// answers, and those it sends.
+        /// </summary>
+        public OCPIMessaging  Messaging    { get; }
+
+        #endregion
 
         #region Constructor(s)
 
@@ -76,7 +86,52 @@ namespace cloud.charging.open.protocols.OCPI.Transport
                    DNSClient:              DNSClient,
                    Clock:                  Clock)
 
-        { }
+        {
+
+            this.Messaging = new OCPIMessaging(this);
+
+        }
+
+        #endregion
+
+
+        #region (protected override) Wire...(...)
+
+        /// <inheritdoc/>
+        protected override void WireWebSocketServer(IWWCPWebSocketServer WebSocketServer)
+        {
+
+            base.WireWebSocketServer(WebSocketServer);
+
+            if (WebSocketServer is WWCPWebSocketServer webSocketServer)
+                Messaging.Wire(webSocketServer);
+
+        }
+
+        /// <inheritdoc/>
+        protected override void WireWebSocketClient(IWWCPWebSocketClient WebSocketClient)
+        {
+
+            base.WireWebSocketClient(WebSocketClient);
+
+            if (WebSocketClient is WWCPWebSocketClient webSocketClient)
+                Messaging.Wire(webSocketClient);
+
+        }
+
+        /// <inheritdoc/>
+        protected override void WireSshServer(WWCPSshServer SshServer)
+        {
+            base.WireSshServer(SshServer);
+            Messaging.Wire(SshServer);
+        }
+
+        /// <inheritdoc/>
+        protected override void WireSshClient(WWCPSshClient SshClient)
+        {
+            base.WireSshClient(SshClient);
+            Messaging.Wire(SshClient);
+        }
 
         #endregion
 

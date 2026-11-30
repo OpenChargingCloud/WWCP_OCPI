@@ -1,0 +1,622 @@
+﻿/*
+ * Copyright (c) 2015-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * This file is part of WWCP OCPI <https://github.com/OpenChargingCloud/WWCP_OCPI>
+ *
+ * Licensed under the Affero GPL license, Version 3.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.gnu.org/licenses/agpl.html
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#region Usings
+
+using System.Net;
+using System.Net.Sockets;
+using System.Collections.Concurrent;
+
+using NUnit.Framework;
+
+using Newtonsoft.Json.Linq;
+
+using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.Hermod;
+using org.GraphDefined.Vanaheimr.Hermod.HTTP;
+using org.GraphDefined.Vanaheimr.Hermod.SSH;
+using org.GraphDefined.Vanaheimr.Hermod.SSH.Client;
+using org.GraphDefined.Vanaheimr.Hermod.SSH.Server;
+using org.GraphDefined.Vanaheimr.Hermod.Messaging;
+
+using cloud.charging.open.protocols.WWCP.SSH;
+using cloud.charging.open.protocols.WWCP.WebSockets;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
+using cloud.charging.open.protocols.OCPI.Transport;
+
+using V2_2_1 = cloud.charging.open.protocols.OCPIv2_2_1;
+using V2_3_0 = cloud.charging.open.protocols.OCPIv2_3_0;
+
+#endregion
+
+namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
+{
+
+    /// <summary>
+    /// OCPI as messages between two networking nodes of OCPI: a hub, which a
+    /// CPO connects to over a WebSocket - as JSON and as CBOR - or over SSH,
+    /// and the HubClientInfo module between them in both directions.
+    /// </summary>
+    [TestFixture]
+    public class OCPIMessagingTests
+    {
+
+        #region Data
+
+        private static readonly NetworkingNode_Id  HubId      = NetworkingNode_Id.Parse("DE-HUB");
+        private static readonly NetworkingNode_Id  CPOLogin   = NetworkingNode_Id.Parse("cpo-01");
+
+        private static readonly OCPIParty          CPOParty   = new (Party_Idv3.Parse("DEGEF"), Role.CPO);
+        private static readonly OCPIParty          HubParty   = new (Party_Idv3.Parse("DEHUB"), Role.HUB);
+
+        private readonly ISshHostKey               hostKey    = SshHostKey.GenerateEd25519();
+        private readonly ISshHostKey               cpoKey     = SshHostKey.GenerateEd25519();
+
+        private readonly List<Func<Task>>          cleanUps   = [];
+
+        #endregion
+
+        #region TearDown()
+
+        [TearDown]
+        public async Task TearDown()
+        {
+
+            foreach (var cleanUp in Enumerable.Reverse(cleanUps))
+            {
+                try
+                {
+                    await cleanUp();
+                }
+                catch
+                { }
+            }
+
+            cleanUps.Clear();
+
+        }
+
+        #endregion
+
+
+        #region (private) Helpers
+
+        private static OCPINetworkingNode Node(NetworkingNode_Id Id)
+
+            => new (Id);
+
+        private static IPPort FreePort()
+        {
+            var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint) listener.LocalEndpoint).Port;
+            listener.Stop();
+            return IPPort.Parse((UInt16) port);
+        }
+
+        /// <summary>
+        /// A hub listening for WebSockets of the given version, and a CPO
+        /// connected to it - offering the given subprotocols.
+        /// </summary>
+        private async Task<(OCPINetworkingNode Hub, OCPINetworkingNode CPO)> OverAWebSocket(String               Version,
+                                                                                           IEnumerable<String>  Offer)
+        {
+
+            var hub  = Node(HubId);
+            var cpo  = Node(CPOLogin);
+
+            for (var attempt = 1; ; attempt++)
+            {
+
+                var port    = FreePort();
+                var server  = hub.AttachWebSocketServer(
+                                  IPAddress:              IPv4Address.Localhost,
+                                  TCPPort:                port,
+                                  RequireAuthentication:  false,
+                                  SecWebSocketProtocols:  OCPIWireNames.SubprotocolsOf(Version)
+                              );
+
+                try
+                {
+                    await server.Start();
+                }
+                catch (Exception) when (attempt < 5)
+                {
+                    continue;
+                }
+
+                cleanUps.Add(() => server.Stop());
+
+                var client = new WWCPWebSocketClient(
+                                 cpo,
+                                 URL.Parse($"ws://127.0.0.1:{port}/{CPOLogin}"),
+                                 SecWebSocketProtocols:  Offer,
+                                 DisableWebSocketPings:  true
+                             );
+
+                cleanUps.Add(() => client.Close());
+
+                var response = await cpo.ConnectWebSocketClient(client, HubId);
+
+                Assert.That(response.HTTPStatusCode.Code, Is.EqualTo(101), "The CPO could not connect to the hub.");
+
+                break;
+
+            }
+
+            await Until(() => hub.Messaging.LineTo(CPOLogin) is not null, "The hub routes the CPO's line");
+
+            return (hub, cpo);
+
+        }
+
+        /// <summary>
+        /// A hub serving the SSH subsystem of OCPI of the given version, and a
+        /// CPO connected to it.
+        /// </summary>
+        private async Task<(OCPINetworkingNode Hub, OCPINetworkingNode CPO)> OverSSH(String   Version,
+                                                                                    Boolean  CBOR = false)
+        {
+
+            var hub        = Node(HubId);
+            var cpo        = Node(CPOLogin);
+            var sshServer  = hub.AttachSshServer(Version);
+
+            SshServer? listener = null;
+            IPPort     port     = default;
+
+            for (var attempt = 1; listener is null; attempt++)
+            {
+
+                port = FreePort();
+
+                var server = new SshServer(new SshServerOptions {
+                                 HostKeys       = [ hostKey ],
+                                 Authenticator  = SshUserAuthenticator.ForAuthorizedKeys(cpoKey.PublicKeyBlob),
+                                 Subsystems     = (session, name, ct) => ValueTask.FromResult(name == OCPIWireNames.SshSubsystem ? sshServer.Handler : null)
+                             });
+
+                try
+                {
+                    await server.StartAsync(new IPSocket(IPv4Address.Localhost, port), CancellationToken.None);
+                    listener = server;
+                }
+                catch (Exception) when (attempt < 5)
+                {
+                    await server.DisposeAsync();
+                }
+
+            }
+
+            cleanUps.Add(async () => await listener.DisposeAsync());
+
+            var client = new WWCPSshClient(
+                             cpo,
+                             new SshMessageClientOptions {
+                                 Host          = "127.0.0.1",
+                                 Port          = port,
+                                 Ssh           = new SSHClientOptions {
+                                                     Username       = User_Id.Parse(CPOLogin.ToString()),
+                                                     VerifyHostKey  = blob => blob.AsSpan().SequenceEqual(hostKey.PublicKeyBlob),
+                                                     Credentials    = [ cpoKey ]
+                                                 },
+                                 Subsystem     = OCPIWireNames.SshSubsystem,
+                                 Subprotocols  = [ CBOR ? OCPIWireNames.CBOROf(Version) : OCPIWireNames.SubprotocolOf(Version) ]
+                             }
+                         );
+
+            cleanUps.Add(() => client.Close(MessageCloseCode.NormalClosure, "The test is over."));
+
+            await cpo.ConnectSshClient(client, HubId);
+
+            await Until(() => hub.Messaging.LineTo(CPOLogin) is not null, "The hub routes the CPO's line");
+
+            return (hub, cpo);
+
+        }
+
+        /// <summary>
+        /// Who is on the hub, as it says it: three parties, whose status
+        /// changed one after the other.
+        /// </summary>
+        private static IEnumerable<V2_3_0.ClientInfo> ClientInfos_2_3_0()
+
+            => [
+                   new (CountryCode.Parse("DE"), Party_Id.Parse("GEF"), Role.CPO,  V2_3_0.ConnectionStatus.CONNECTED, DateTimeOffset.Parse("2026-11-30T10:00:00Z")),
+                   new (CountryCode.Parse("DE"), Party_Id.Parse("EMP"), Role.EMSP, V2_3_0.ConnectionStatus.OFFLINE,   DateTimeOffset.Parse("2026-11-30T11:00:00Z")),
+                   new (CountryCode.Parse("NL"), Party_Id.Parse("ABC"), Role.CPO,  V2_3_0.ConnectionStatus.PLANNED,   DateTimeOffset.Parse("2026-11-30T12:00:00Z"))
+               ];
+
+        private static IEnumerable<V2_2_1.ClientInfo> ClientInfos_2_2_1()
+
+            => [
+                   new (CountryCode.Parse("DE"), Party_Id.Parse("GEF"), Role.CPO,  V2_2_1.ConnectionStatus.CONNECTED, DateTimeOffset.Parse("2026-11-30T10:00:00Z")),
+                   new (CountryCode.Parse("DE"), Party_Id.Parse("EMP"), Role.EMSP, V2_2_1.ConnectionStatus.OFFLINE,   DateTimeOffset.Parse("2026-11-30T11:00:00Z"))
+               ];
+
+        /// <summary>
+        /// The hub answers whom it knows, to the CPO only, and the CPO takes
+        /// what the hub says, from the hub only.
+        /// </summary>
+        private static ConcurrentQueue<(OCPIIncomingRequest, V2_3_0.ClientInfo)> Serve_2_3_0(OCPINetworkingNode Hub, OCPINetworkingNode CPO)
+        {
+
+            var told = new ConcurrentQueue<(OCPIIncomingRequest, V2_3_0.ClientInfo)>();
+
+            Hub.Messaging.PartyOf = line => line.FarEnd == CPOLogin ? CPOParty : null;
+            V2_3_0.HubClientInfoMessages.OnGetClientInfos(Hub.Messaging, (request, cancellationToken) => Task.FromResult(ClientInfos_2_3_0()));
+
+            CPO.Messaging.PartyOf = line => line.FarEnd == HubId ? HubParty : null;
+            V2_3_0.HubClientInfoMessages.OnPutClientInfo(CPO.Messaging, (request, clientInfo, cancellationToken) => {
+                told.Enqueue((request, clientInfo));
+                return Task.FromResult(OCPIReply.Answer());
+            });
+
+            return told;
+
+        }
+
+        private static async Task Until(Func<Boolean> Condition, String What)
+        {
+
+            var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
+
+            while (DateTimeOffset.UtcNow < until)
+            {
+                if (Condition())
+                    return;
+                await Task.Delay(20);
+            }
+
+            Assert.That(Condition(), Is.True, $"{What} did not happen within 10 s.");
+
+        }
+
+        #endregion
+
+
+        #region Frames_RoundTrip()
+
+        [Test]
+        public void Frames_RoundTrip()
+        {
+
+            var request   = new OCPIRequestFrame ("901", "PutClientInfo", new JObject(new JProperty("a", 1)));
+            var response  = new OCPIResponseFrame("901", []);
+            var error     = new OCPIErrorFrame   ("901", OCPIFrameErrors.NotImplemented, "No such action!", []);
+
+            Assert.That(request. ToJSON().ToString(Newtonsoft.Json.Formatting.None), Is.EqualTo("[2,\"901\",\"PutClientInfo\",{\"a\":1}]"));
+            Assert.That(response.ToJSON().ToString(Newtonsoft.Json.Formatting.None), Is.EqualTo("[3,\"901\",{}]"));
+            Assert.That(error.   ToJSON().ToString(Newtonsoft.Json.Formatting.None), Is.EqualTo("[4,\"901\",\"NotImplemented\",\"No such action!\",{}]"));
+
+            foreach (var frame in new OCPIFrame[] { request, response, error })
+            {
+                Assert.That(OCPIFrame.TryParse(frame.ToJSON(), out var parsed, out var id, out var problem), Is.True, problem);
+                Assert.That(parsed!.ToJSON().ToString(), Is.EqualTo(frame.ToJSON().ToString()));
+                Assert.That(id, Is.EqualTo("901"));
+            }
+
+        }
+
+        #endregion
+
+        #region Frames_Refused()
+
+        [Test]
+        public void Frames_Refused()
+        {
+
+            // Read so far as to have an id: a request may be told why.
+            Assert.That(OCPIFrame.TryParse(JArray.Parse("[2,\"7\",\"PutClientInfo\",[]]"), out _, out var id, out _), Is.False);
+            Assert.That(id, Is.EqualTo("7"));
+
+            Assert.That(OCPIFrame.TryParse(JArray.Parse("[2,\"7\",\"\",{}]"),          out _, out _,  out _), Is.False, "An empty action");
+            Assert.That(OCPIFrame.TryParse(JArray.Parse("[3,\"7\"]"),                   out _, out _,  out _), Is.False, "A response without a payload");
+            Assert.That(OCPIFrame.TryParse(JArray.Parse("[4,\"7\",\"X\",\"Y\"]"),       out _, out _,  out _), Is.False, "An error without details");
+            Assert.That(OCPIFrame.TryParse(JArray.Parse("[5,\"7\",{}]"),                out _, out _,  out _), Is.False, "No such type");
+            Assert.That(OCPIFrame.TryParse(JArray.Parse("[2,7,\"A\",{}]"),              out _, out var noId, out _), Is.False, "An id that is no text");
+            Assert.That(noId, Is.Null);
+
+        }
+
+        #endregion
+
+
+        #region OverAWebSocket_ThePartyAsksTheHub()
+
+        [Test]
+        public async Task OverAWebSocket_ThePartyAsksTheHub()
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            Serve_2_3_0(hub, cpo);
+
+            var all = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(all.IsAnswer,            Is.True, all.ToString());
+            Assert.That(all.Data!.TotalCount,    Is.EqualTo(3));
+            Assert.That(all.Data. Items.Count,   Is.EqualTo(3));
+
+            // The window, then the page of it.
+            var page = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId,
+                                                                             From:    DateTimeOffset.Parse("2026-11-30T10:30:00Z"),
+                                                                             Offset:  1,
+                                                                             Limit:   5);
+
+            Assert.That(page.IsAnswer,                            Is.True, page.ToString());
+            Assert.That(page.Data!.TotalCount,                    Is.EqualTo(2));
+            Assert.That(page.Data. Items.Single().PartyId.ToString(), Is.EqualTo("ABC"));
+
+        }
+
+        #endregion
+
+        #region OverAWebSocket_TheHubTellsTheParty()
+
+        [Test]
+        public async Task OverAWebSocket_TheHubTellsTheParty()
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+            var told        = Serve_2_3_0(hub, cpo);
+
+            var result      = await V2_3_0.HubClientInfoMessages.SendPutClientInfo(hub.Messaging, CPOLogin, ClientInfos_2_3_0().Last());
+
+            Assert.That(result.IsAnswer, Is.True, result.ToString());
+            Assert.That(told.Count,      Is.EqualTo(1));
+
+            var (request, clientInfo) = told.Single();
+
+            Assert.That(clientInfo.PartyId.ToString(),  Is.EqualTo("ABC"));
+            Assert.That(clientInfo.Status,              Is.EqualTo(V2_3_0.ConnectionStatus.PLANNED));
+            Assert.That(request.Party,                  Is.EqualTo(HubParty), "Who said it is the party of the login of the line.");
+            Assert.That(request.Line.IsCBOR,            Is.False);
+
+        }
+
+        #endregion
+
+        #region OverAWebSocket_AsCBOR()
+
+        [Test]
+        public async Task OverAWebSocket_AsCBOR()
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0cbor" ]);
+            var told        = Serve_2_3_0(hub, cpo);
+
+            Assert.That(cpo.Messaging.LineTo(HubId)!.IsCBOR, Is.True, "The line agreed on CBOR.");
+
+            var all         = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(all.IsAnswer,          Is.True, all.ToString());
+            Assert.That(all.Data!.TotalCount,  Is.EqualTo(3));
+            Assert.That(all.Data. Items.Select(clientInfo => clientInfo.LastUpdated),
+                        Is.EqualTo(ClientInfos_2_3_0().Select(clientInfo => clientInfo.LastUpdated)),
+                        "The moments come back as they went.");
+
+            var result      = await V2_3_0.HubClientInfoMessages.SendPutClientInfo(hub.Messaging, CPOLogin, ClientInfos_2_3_0().First());
+
+            Assert.That(result.IsAnswer,            Is.True, result.ToString());
+            Assert.That(told.Single().Item1.Line.IsCBOR, Is.True);
+
+        }
+
+        #endregion
+
+        #region OverSSH_BothWays(CBOR)
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task OverSSH_BothWays(Boolean CBOR)
+        {
+
+            var (hub, cpo)  = await OverSSH("2.2.1", CBOR);
+
+            Assert.That(cpo.Messaging.LineTo(HubId)!.IsCBOR, Is.EqualTo(CBOR));
+            var told        = new ConcurrentQueue<V2_2_1.ClientInfo>();
+
+            hub.Messaging.PartyOf = line => line.FarEnd == CPOLogin ? CPOParty : null;
+            V2_2_1.HubClientInfoMessages.OnGetClientInfos(hub.Messaging, (request, cancellationToken) => Task.FromResult(ClientInfos_2_2_1()));
+
+            cpo.Messaging.PartyOf = line => line.FarEnd == HubId ? HubParty : null;
+            V2_2_1.HubClientInfoMessages.OnPutClientInfo(cpo.Messaging, (request, clientInfo, cancellationToken) => {
+                told.Enqueue(clientInfo);
+                return Task.FromResult(OCPIReply.Answer());
+            });
+
+            var all = await V2_2_1.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(all.IsAnswer,          Is.True, all.ToString());
+            Assert.That(all.Data!.TotalCount,  Is.EqualTo(2));
+
+            var result = await V2_2_1.HubClientInfoMessages.SendPutClientInfo(hub.Messaging, CPOLogin, ClientInfos_2_2_1().Last());
+
+            Assert.That(result.IsAnswer,                     Is.True, result.ToString());
+            Assert.That(told.Single().PartyId.ToString(),    Is.EqualTo("EMP"));
+
+        }
+
+        #endregion
+
+
+        #region NoSuchAction_NotImplemented()
+
+        [Test]
+        public async Task NoSuchAction_NotImplemented()
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            // The hub answers nothing at all.
+            var result = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(result.IsAnswer,   Is.False);
+            Assert.That(result.ErrorCode,  Is.EqualTo(OCPIFrameErrors.NotImplemented));
+
+        }
+
+        #endregion
+
+        #region AnotherVersion_NotSent()
+
+        [Test]
+        public async Task AnotherVersion_NotSent()
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            Serve_2_3_0(hub, cpo);
+
+            var result = await V2_2_1.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(result.ErrorCode, Is.EqualTo(OCPIFrameErrors.WrongVersion),
+                        "A request of 2.2.1 does not go over a line of 2.3.0.");
+
+        }
+
+        #endregion
+
+        #region NoParty_Refused()
+
+        [Test]
+        public async Task NoParty_Refused()
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            Serve_2_3_0(hub, cpo);
+
+            // The login of the line is of no party the hub speaks OCPI with.
+            hub.Messaging.PartyOf = line => null;
+
+            var result = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(result.ErrorCode, Is.EqualTo(OCPIFrameErrors.SecurityError));
+
+        }
+
+        #endregion
+
+        #region PutClientInfo_OnlyFromAHub()
+
+        [Test]
+        public async Task PutClientInfo_OnlyFromAHub()
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+            var told        = Serve_2_3_0(hub, cpo);
+
+            // What the CPO takes for the hub is an EMSP.
+            cpo.Messaging.PartyOf = line => new OCPIParty(Party_Idv3.Parse("DEEMP"), Role.EMSP);
+
+            var result = await V2_3_0.HubClientInfoMessages.SendPutClientInfo(hub.Messaging, CPOLogin, ClientInfos_2_3_0().First());
+
+            Assert.That(result.ErrorCode, Is.EqualTo(OCPIFrameErrors.SecurityError));
+            Assert.That(told,             Is.Empty);
+
+        }
+
+        #endregion
+
+        #region BadPayload_FormationViolation()
+
+        [Test]
+        public async Task BadPayload_FormationViolation()
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            Serve_2_3_0(hub, cpo);
+
+            var result = await cpo.Messaging.SendRequest(HubId, "2.3.0", V2_3_0.HubClientInfoMessages.GetClientInfos,
+                                                         new JObject(new JProperty("limit", -1)));
+
+            Assert.That(result.ErrorCode, Is.EqualTo(OCPIFrameErrors.FormationViolation), result.ToString());
+
+            var put = await hub.Messaging.SendRequest(CPOLogin, "2.3.0", V2_3_0.HubClientInfoMessages.PutClientInfo,
+                                                      new JObject(new JProperty("party_id", "GEF")));
+
+            Assert.That(put.ErrorCode, Is.EqualTo(OCPIFrameErrors.FormationViolation), put.ToString());
+
+        }
+
+        #endregion
+
+        #region HandlerFails_InternalError()
+
+        [Test]
+        public async Task HandlerFails_InternalError()
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+            var problems    = new ConcurrentQueue<String>();
+
+            hub.Messaging.OnProblem += (line, problem) => problems.Enqueue(problem);
+            V2_3_0.HubClientInfoMessages.OnGetClientInfos(hub.Messaging, (request, cancellationToken) => throw new InvalidOperationException("Broken!"));
+
+            var result = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(result.ErrorCode,  Is.EqualTo(OCPIFrameErrors.InternalError));
+            Assert.That(result.Description, Does.Not.Contain("Broken"), "What failed inside is not told the far end.");
+            Assert.That(problems.Single(), Does.Contain("Broken"));
+
+        }
+
+        #endregion
+
+        #region NobodyThere_Unreachable()
+
+        [Test]
+        public async Task NobodyThere_Unreachable()
+        {
+
+            var hub     = Node(HubId);
+
+            var result  = await V2_3_0.HubClientInfoMessages.SendPutClientInfo(hub.Messaging, CPOLogin, ClientInfos_2_3_0().First());
+
+            Assert.That(result.ErrorCode, Is.EqualTo(OCPIFrameErrors.Unreachable));
+
+        }
+
+        #endregion
+
+        #region NoAnswer_Timeout()
+
+        [Test]
+        public async Task NoAnswer_Timeout()
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            // A handler that never finishes: the hub waits no longer than it was told to.
+            var never = new TaskCompletionSource<OCPIReply>();
+            V2_3_0.HubClientInfoMessages.OnPutClientInfo(cpo.Messaging, (request, clientInfo, cancellationToken) => never.Task);
+
+            var result = await V2_3_0.HubClientInfoMessages.SendPutClientInfo(hub.Messaging, CPOLogin, ClientInfos_2_3_0().First(),
+                                                                              RequestTimeout: TimeSpan.FromMilliseconds(300));
+
+            Assert.That(result.ErrorCode, Is.EqualTo(OCPIFrameErrors.Timeout));
+
+        }
+
+        #endregion
+
+    }
+
+}
