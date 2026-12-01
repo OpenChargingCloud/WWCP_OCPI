@@ -113,6 +113,15 @@ Every server and client of the node is wired to its messaging as it is
 attached or connects, and unwired as it is detached or let go of: a server
 handed on to another node is heard by that node only.
 
+What the far end of a line may ask, and be sent, is the node's to say:
+`RequestGate` is asked before a request reaches its handler, and a reason is
+answered with a SecurityError; `SendGate` before a request is sent, and a
+reason keeps it back. Both are asked with the line - which knows its
+connection, and so the login it came in under -, the action and its payload.
+`OCPIActionPermissions.All` says what each action needs, as
+"resource:operation": what the rights profiles of a node allow (WWCP_Node,
+round 2b of Node-Connections-Concept.md).
+
 The modules so far: HubClientInfo of 2.2.1 and 2.3.0 -
 `HubClientInfoMessages`, with `PutClientInfo` (a hub tells a party, from a
 hub only) and `GetClientInfos` (a party asks a hub, with `date_from`,

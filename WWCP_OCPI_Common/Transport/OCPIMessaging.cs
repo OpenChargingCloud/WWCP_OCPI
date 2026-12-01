@@ -88,6 +88,12 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         public IWWCPTransport     Transport      { get; }
 
         /// <summary>
+        /// The connection itself: what the login it was let in under is kept
+        /// with, where it came in - see OCPIMessaging.RequestGate.
+        /// </summary>
+        public IMessageConnection Connection     { get; }
+
+        /// <summary>
         /// The version of OCPI the line speaks: "2.2.1" - or null, where its
         /// subprotocol is none of OCPI.
         /// </summary>
@@ -103,6 +109,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         internal OCPIMessageLine(NetworkingNode_Id                                                          FarEnd,
                                  String?                                                                    Subprotocol,
                                  IWWCPTransport                                                             Transport,
+                                 IMessageConnection                                                         Connection,
                                  Func<JArray, EventTracking_Id, CancellationToken, Task<SentMessageResult>>  SendJSON,
                                  Func<Byte[], EventTracking_Id, CancellationToken, Task<SentMessageResult>>  SendBinary)
         {
@@ -110,6 +117,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             this.FarEnd       = FarEnd;
             this.Subprotocol  = Subprotocol;
             this.Transport    = Transport;
+            this.Connection   = Connection;
             this.sendJSON     = SendJSON;
             this.sendBinary   = SendBinary;
 
@@ -453,6 +461,26 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         public Func<OCPIMessageLine, OCPIParty?>?  PartyOf           { get; set; }
 
         /// <summary>
+        /// Why a request that came over a line may not be handed to its
+        /// handler - the rights of the login the line came in under, say -, or
+        /// null where it may. A reason is answered with a SecurityError; a gate
+        /// that throws with an InternalError, and the handler is not asked
+        /// either. Unset, every request is handed on.
+        /// </summary>
+        /// <remarks>
+        /// Asked with the line, the action and what it asks with.
+        /// </remarks>
+        public Func<OCPIMessageLine, String, JObject, String?>?  RequestGate  { get; set; }
+
+        /// <summary>
+        /// Why a request may not be sent over a line - the rights of the login
+        /// at its far end, say -, or null where it may. A reason, or a gate that
+        /// throws, keeps it back, and the sender is answered with a
+        /// SecurityError. Unset, every request is sent.
+        /// </summary>
+        public Func<OCPIMessageLine, String, JObject, String?>?  SendGate     { get; set; }
+
+        /// <summary>
         /// How long a request waits for its answer.
         /// </summary>
         public TimeSpan                            RequestTimeout    { get; set; } = DefaultRequestTimeout;
@@ -589,6 +617,26 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             if (line.Version != Version)
                 return OCPIMessageResult.Error(OCPIFrameErrors.WrongVersion,
                                                $"'{Destination}' speaks {(line.Version is null ? "no OCPI" : $"OCPI {line.Version}")}, not OCPI {Version}!");
+
+            if (SendGate is not null)
+            {
+
+                String? keptBack;
+
+                try
+                {
+                    keptBack = SendGate(line, Action, Payload);
+                }
+                catch (Exception e)
+                {
+                    keptBack = $"whether it may be sent could not be asked: {e.Message}";
+                }
+
+                if (keptBack is not null)
+                    return OCPIMessageResult.Error(OCPIFrameErrors.SecurityError,
+                                                   $"'{Action}' was not sent to '{Destination}': {keptBack}");
+
+            }
 
             var requestId  = node.NextRequestId.ToString();
             var answer     = new TaskCompletionSource<OCPIMessageResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -754,6 +802,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             => new (FarEnd,
                     Connection.Subprotocol,
                     Server,
+                    Connection,
                     (message, eventTrackingId, cancellationToken) => Server.SendJSONMessage  (Connection, message, Timestamp.Now, eventTrackingId, cancellationToken),
                     (message, eventTrackingId, cancellationToken) => Server.SendBinaryMessage(Connection, message, Timestamp.Now, eventTrackingId, cancellationToken));
 
@@ -764,6 +813,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             => new (FarEnd,
                     Connection.Subprotocol,
                     Client,
+                    Connection,
                     (message, eventTrackingId, cancellationToken) => Client.SendJSONMessage  (message, Timestamp.Now, eventTrackingId, cancellationToken),
                     (message, eventTrackingId, cancellationToken) => Client.SendBinaryMessage(message, Timestamp.Now, eventTrackingId, cancellationToken));
 
@@ -774,6 +824,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             => new (FarEnd,
                     Connection.Subprotocol,
                     Server,
+                    Connection,
                     (message, eventTrackingId, cancellationToken) => Server.SendJSONMessage  (Connection, message, Timestamp.Now, eventTrackingId, cancellationToken),
                     (message, eventTrackingId, cancellationToken) => Server.SendBinaryMessage(Connection, message, Timestamp.Now, eventTrackingId, cancellationToken));
 
@@ -784,6 +835,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             => new (FarEnd,
                     Connection.Subprotocol,
                     Client,
+                    Connection,
                     (message, eventTrackingId, cancellationToken) => Client.SendJSONMessage  (message, Timestamp.Now, eventTrackingId, cancellationToken),
                     (message, eventTrackingId, cancellationToken) => Client.SendBinaryMessage(message, Timestamp.Now, eventTrackingId, cancellationToken));
 
@@ -890,6 +942,14 @@ namespace cloud.charging.open.protocols.OCPI.Transport
                     reply = new OCPIErrorFrame(Request.Id,
                                                OCPIFrameErrors.NotImplemented,
                                                $"There is no action '{Request.Action}' in {(Line.Version is null ? "no version of OCPI" : $"OCPI {Line.Version}")} here!",
+                                               []);
+                }
+
+                else if (RequestGate?.Invoke(Line, Request.Action, Request.Payload) is String refused)
+                {
+                    reply = new OCPIErrorFrame(Request.Id,
+                                               OCPIFrameErrors.SecurityError,
+                                               refused,
                                                []);
                 }
 

@@ -596,6 +596,109 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
 
         #endregion
 
+        #region TheCatalogue_HasEveryActionOverTheLine()
+
+        /// <summary>
+        /// Every action OCPI over the line answers, in every version, is in the
+        /// catalogue of what an action needs - or no rights profile but "*" and
+        /// its name could ever allow it.
+        /// </summary>
+        [Test]
+        public void TheCatalogue_HasEveryActionOverTheLine()
+        {
+
+            var node = Node(HubId);
+
+            V2_2_1.HubClientInfoMessages.OnGetClientInfos(node.Messaging, (request, cancellationToken) => Task.FromResult(ClientInfos_2_2_1()));
+            V2_2_1.HubClientInfoMessages.OnPutClientInfo (node.Messaging, (request, clientInfo, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.HubClientInfoMessages.OnGetClientInfos(node.Messaging, (request, cancellationToken) => Task.FromResult(ClientInfos_2_3_0()));
+            V2_3_0.HubClientInfoMessages.OnPutClientInfo (node.Messaging, (request, clientInfo, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+
+            var known = OCPIActionPermissions.All.Select(permission => permission.Action).ToHashSet(StringComparer.Ordinal);
+
+            Assert.That(node.Messaging.Actions.Select(action => action.Action).Distinct().Where(action => !known.Contains(action)),
+                        Is.Empty);
+
+        }
+
+        #endregion
+
+        #region TheRequestGate_RefusesWithASecurityError_AndTheHandlerIsNotAsked(SSH)
+
+        /// <summary>
+        /// A request the gate refuses - the rights of the login of the line, at
+        /// a node - is answered with a SecurityError and its reason, and never
+        /// reaches its handler; the gate is asked with the line, which knows its
+        /// connection, the action and what it asks with.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task TheRequestGate_RefusesWithASecurityError_AndTheHandlerIsNotAsked(Boolean SSH)
+        {
+
+            var (hub, cpo)  = SSH
+                                  ? await OverSSH       ("2.3.0")
+                                  : await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            var asked       = 0;
+            var gated       = new ConcurrentQueue<(OCPIMessageLine Line, String Action, JObject Payload)>();
+
+            hub.Messaging.PartyOf      = line => line.FarEnd == CPOLogin ? CPOParty : null;
+            hub.Messaging.RequestGate  = (line, action, payload) => {
+                                             gated.Enqueue((line, action, payload));
+                                             return action == "GetClientInfos" ? "the login may not read the client infos" : null;
+                                         };
+
+            V2_3_0.HubClientInfoMessages.OnGetClientInfos(hub.Messaging, (request, cancellationToken) => {
+                Interlocked.Increment(ref asked);
+                return Task.FromResult(ClientInfos_2_3_0());
+            });
+
+            var result      = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.Multiple(() => {
+                Assert.That(result.ErrorCode,                       Is.EqualTo(OCPIFrameErrors.SecurityError));
+                Assert.That(result.Description,                     Does.Contain("may not read the client infos"));
+                Assert.That(asked,                                  Is.Zero, "The handler was asked what the gate refused.");
+                Assert.That(gated.Single().Action,                  Is.EqualTo("GetClientInfos"));
+                Assert.That(gated.Single().Line.Connection,         Is.Not.Null);
+                Assert.That(gated.Single().Line.Connection.Role,    Is.EqualTo(ConnectionRole.Server));
+            });
+
+        }
+
+        #endregion
+
+        #region TheSendGate_KeepsARequestBack(Throws)
+
+        /// <summary>
+        /// A request the send gate keeps back - or whose gate throws - is not
+        /// sent, and the sender is answered with a SecurityError.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task TheSendGate_KeepsARequestBack(Boolean Throws)
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+            var told        = Serve_2_3_0(hub, cpo);
+
+            hub.Messaging.SendGate = (line, action, payload) => Throws
+                                                                    ? throw new InvalidOperationException("no rights to ask")
+                                                                    : $"{line.FarEnd} may not be sent {action}";
+
+            var result      = await V2_3_0.HubClientInfoMessages.SendPutClientInfo(hub.Messaging, CPOLogin, ClientInfos_2_3_0().Last());
+
+            Assert.Multiple(() => {
+                Assert.That(result.ErrorCode,    Is.EqualTo(OCPIFrameErrors.SecurityError));
+                Assert.That(result.Description,  Does.Contain(Throws ? "no rights to ask" : "may not be sent PutClientInfo"));
+                Assert.That(told,                Is.Empty, "What the gate kept back was sent.");
+            });
+
+        }
+
+        #endregion
+
         #region ADetachedServer_IsHeardNoLonger(SSH)
 
         /// <summary>
