@@ -135,6 +135,41 @@ namespace cloud.charging.open.protocols.OCPI.Transport
 
         #endregion
 
+        #region (protected override) Unwire...(...)
+
+        // What was detached, or let go of, is heard here no longer: a server
+        // handed on to another node is that node's.
+
+        /// <inheritdoc/>
+        protected override void UnwireWebSocketServer(IWWCPWebSocketServer WebSocketServer)
+        {
+            Messaging.Unwire(WebSocketServer);
+            base.UnwireWebSocketServer(WebSocketServer);
+        }
+
+        /// <inheritdoc/>
+        protected override void UnwireWebSocketClient(IWWCPWebSocketClient WebSocketClient)
+        {
+            Messaging.Unwire(WebSocketClient);
+            base.UnwireWebSocketClient(WebSocketClient);
+        }
+
+        /// <inheritdoc/>
+        protected override void UnwireSshServer(WWCPSshServer SshServer)
+        {
+            Messaging.Unwire(SshServer);
+            base.UnwireSshServer(SshServer);
+        }
+
+        /// <inheritdoc/>
+        protected override void UnwireSshClient(WWCPSshClient SshClient)
+        {
+            Messaging.Unwire(SshClient);
+            base.UnwireSshClient(SshClient);
+        }
+
+        #endregion
+
 
         #region AttachWebSocketServer(...)
 

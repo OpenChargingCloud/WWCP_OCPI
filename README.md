@@ -109,6 +109,10 @@ error codes are `NotImplemented`, `FormationViolation`, `SecurityError`,
 `NotFound` and `InternalError` from the far end, and `Unreachable`,
 `TransmissionFailed`, `Timeout` and `WrongVersion` from the sender itself.
 
+Every server and client of the node is wired to its messaging as it is
+attached or connects, and unwired as it is detached or let go of: a server
+handed on to another node is heard by that node only.
+
 The modules so far: HubClientInfo of 2.2.1 and 2.3.0 -
 `HubClientInfoMessages`, with `PutClientInfo` (a hub tells a party, from a
 hub only) and `GetClientInfos` (a party asks a hub, with `date_from`,

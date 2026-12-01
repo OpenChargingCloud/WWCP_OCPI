@@ -596,6 +596,53 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
 
         #endregion
 
+        #region ADetachedServer_IsHeardNoLonger(SSH)
+
+        /// <summary>
+        /// A server detached from the node - to be handed on to another one - is
+        /// heard by its messaging no longer: what comes over it is answered by
+        /// nobody here.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ADetachedServer_IsHeardNoLonger(Boolean SSH)
+        {
+
+            var (hub, cpo)  = SSH
+                                  ? await OverSSH       ("2.3.0")
+                                  : await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            var asked       = 0;
+
+            hub.Messaging.PartyOf = line => line.FarEnd == CPOLogin ? CPOParty : null;
+            V2_3_0.HubClientInfoMessages.OnGetClientInfos(hub.Messaging, (request, cancellationToken) => {
+                Interlocked.Increment(ref asked);
+                return Task.FromResult(ClientInfos_2_3_0());
+            });
+
+            var before      = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId);
+
+            Assert.That(before.IsAnswer, Is.True, before.ToString());
+
+            var transport   = hub.Messaging.LineTo(CPOLogin)!.Transport;
+
+            Assert.That(SSH
+                            ? hub.DetachSshServer      ((WWCPSshServer)        transport)
+                            : hub.DetachWebSocketServer((IWWCPWebSocketServer) transport),
+                        Is.True);
+
+            var after       = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubId,
+                                                                                    RequestTimeout: TimeSpan.FromMilliseconds(500));
+
+            Assert.Multiple(() => {
+                Assert.That(after.IsAnswer,  Is.False, after.ToString());
+                Assert.That(asked,           Is.EqualTo(1), "the hub was asked over a server it no longer has");
+            });
+
+        }
+
+        #endregion
+
         #region NoAnswer_Timeout()
 
         [Test]

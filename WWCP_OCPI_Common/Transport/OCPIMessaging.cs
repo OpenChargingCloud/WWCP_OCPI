@@ -435,6 +435,12 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         private sealed record Pending(NetworkingNode_Id                               FarEnd,
                                       TaskCompletionSource<OCPIMessageResult>         Answer);
 
+        /// <summary>
+        /// The transports wired to this messaging, each with what unwires it
+        /// again: wired once, however often it is attached.
+        /// </summary>
+        private readonly ConcurrentDictionary<Object, Action>                                   wired     = new (ReferenceEqualityComparer.Instance);
+
         #endregion
 
         #region Properties
@@ -623,61 +629,117 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         #endregion
 
 
-        #region (internal) Wire(...)
+        #region (internal) Wire(...) / Unwire(Transport)
 
         internal void Wire(WWCPWebSocketServer Server)
         {
 
+            OnWebSocketServerJSONMessageReceivedDelegate json = (timestamp, server, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
+                Receive(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            OnWebSocketServerCBORMessageReceivedDelegate cbor = (timestamp, server, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
+                ReceiveCBOR(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            if (!wired.TryAdd(Server, () => {
+                                          Server.OnJSONMessageReceived2 -= json;
+                                          Server.OnCBORMessageReceived2 -= cbor;
+                                      }))
+                return;
+
             // Which subprotocols have CBOR in their binary frames is for OCPI to say.
             Server.SubprotocolIsCBOR = OCPIWireNames.IsCBOR;
 
-            Server.OnJSONMessageReceived2 += (timestamp, server, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
-                Receive(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
-
-            Server.OnCBORMessageReceived2 += (timestamp, server, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
-                ReceiveCBOR(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+            Server.OnJSONMessageReceived2 += json;
+            Server.OnCBORMessageReceived2 += cbor;
 
         }
 
         internal void Wire(WWCPWebSocketClient Client)
         {
 
+            OnWebSocketClientJSONMessageReceivedDelegate json = (timestamp, client, connection, eventTrackingId, messageTimestamp, sourceNodeId, message, cancellationToken) =>
+                Receive(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            OnWebSocketClientCBORMessageReceivedDelegate cbor = (timestamp, client, connection, eventTrackingId, messageTimestamp, sourceNodeId, message, cancellationToken) =>
+                ReceiveCBOR(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            if (!wired.TryAdd(Client, () => {
+                                          Client.OnJSONMessageReceived -= json;
+                                          Client.OnCBORMessageReceived -= cbor;
+                                      }))
+                return;
+
             // Which subprotocols have CBOR in their binary frames is for OCPI to say.
             Client.SubprotocolIsCBOR = OCPIWireNames.IsCBOR;
 
-            Client.OnJSONMessageReceived += (timestamp, client, connection, eventTrackingId, messageTimestamp, sourceNodeId, message, cancellationToken) =>
-                Receive(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
-
-            Client.OnCBORMessageReceived += (timestamp, client, connection, eventTrackingId, messageTimestamp, sourceNodeId, message, cancellationToken) =>
-                ReceiveCBOR(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+            Client.OnJSONMessageReceived += json;
+            Client.OnCBORMessageReceived += cbor;
 
         }
 
         internal void Wire(WWCPSshServer Server)
         {
 
+            OnWWCPJSONMessageReceivedDelegate json = (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
+                Receive(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            OnWWCPCBORMessageReceivedDelegate cbor = (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
+                ReceiveCBOR(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            if (!wired.TryAdd(Server, () => {
+                                          Server.OnJSONMessageReceived -= json;
+                                          Server.OnCBORMessageReceived -= cbor;
+                                      }))
+                return;
+
             // Which subprotocols have CBOR in their binary frames is for OCPI to say.
             Server.SubprotocolIsCBOR = OCPIWireNames.IsCBOR;
 
-            Server.OnJSONMessageReceived += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
-                Receive(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
-
-            Server.OnCBORMessageReceived += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
-                ReceiveCBOR(LineOf(Server, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+            Server.OnJSONMessageReceived += json;
+            Server.OnCBORMessageReceived += cbor;
 
         }
 
         internal void Wire(WWCPSshClient Client)
         {
 
+            OnWWCPJSONMessageReceivedDelegate json = (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
+                Receive(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            OnWWCPCBORMessageReceivedDelegate cbor = (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
+                ReceiveCBOR(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+
+            if (!wired.TryAdd(Client, () => {
+                                          Client.OnJSONMessageReceived -= json;
+                                          Client.OnCBORMessageReceived -= cbor;
+                                      }))
+                return;
+
             // Which subprotocols have CBOR in their binary frames is for OCPI to say.
             Client.SubprotocolIsCBOR = OCPIWireNames.IsCBOR;
 
-            Client.OnJSONMessageReceived += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
-                Receive(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+            Client.OnJSONMessageReceived += json;
+            Client.OnCBORMessageReceived += cbor;
 
-            Client.OnCBORMessageReceived += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) =>
-                ReceiveCBOR(LineOf(Client, connection, sourceNodeId), message, eventTrackingId, cancellationToken);
+        }
+
+        /// <summary>
+        /// A transport the node let go of, or handed on to another node: what
+        /// comes over it is no longer heard here. Requests sent over it and
+        /// still waiting run into their timeout - unless the far end answers
+        /// over another line.
+        /// </summary>
+        /// <param name="Transport">A WebSocket server or client, an SSH server or client.</param>
+        /// <returns>Whether it was wired.</returns>
+        internal Boolean Unwire(Object Transport)
+        {
+
+            if (!wired.TryRemove(Transport, out var unwire))
+                return false;
+
+            unwire();
+
+            return true;
 
         }
 
