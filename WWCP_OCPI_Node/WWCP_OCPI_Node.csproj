@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    OCPI as a protocol of a WWCP_Node: the message server of OCPI over a
+    WebSocket and the SSH subsystem beside it, declared once for every node
+    that serves it - a roaming hub, an EMSP, a CSMS hosting it on its station
+    port. A project of its own, so that WWCP_OCPI's libraries stay free of the
+    node and WWCP_Node stays free of OCPI, as WWCP_OCPP_Node is for OCPP.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>cloud.charging.open.protocols.OCPI.Node</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\WWCP_Node\WWCP_Node\WWCP_Node.csproj" />
+    <ProjectReference Include="..\WWCP_OCPI_Common\WWCP_OCPI_Common.csproj" />
+  </ItemGroup>
+
+</Project>

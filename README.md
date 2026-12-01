@@ -127,6 +127,15 @@ The modules so far: HubClientInfo of 2.2.1 and 2.3.0 -
 hub only) and `GetClientInfos` (a party asks a hub, with `date_from`,
 `date_to`, `offset` and `limit`).
 
+A node of WWCP_Node that is connected to over OCPI - a roaming hub, an EMSP,
+a CSMS that hosts OCPI on its station port - takes its message server from
+`WWCP_OCPI_Node`: `OCPIMessageServer.Protocol(...)` is OCPI as the protocol
+of `AddMessageServer` or `HostMessageServer`, with its versions, subprotocols,
+SSH subsystem and `OCPIActionPermissions.All`, and the node says only which
+networking node, which versions and which presets of rights. A project of
+its own, as `WWCP_OCPP_Node` is for OCPP: WWCP_OCPI's other projects stay
+free of the node, and WWCP_Node of OCPI.
+
 
 ## Open Data by Default
 
