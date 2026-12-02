@@ -47,7 +47,11 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             // HubClientInfo, 2.2.1 and 2.3.0: the list of who is on the hub is
             // read, and a party is told of another.
             ActionPermission.Needs("GetClientInfos", "hubclientinfo:read"),
-            ActionPermission.Needs("PutClientInfo",  "hubclientinfo:edit")
+            ActionPermission.Needs("PutClientInfo",  "hubclientinfo:edit"),
+
+            // Tokens, 2.2.1: a CPO asks an EMSP whether a token may charge
+            // now - real-time authorization, which changes nothing there.
+            ActionPermission.Needs("AuthorizeToken", "tokens:read")
 
         ];
 

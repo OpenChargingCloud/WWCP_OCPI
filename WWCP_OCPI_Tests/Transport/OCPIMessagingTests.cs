@@ -613,6 +613,7 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
             V2_2_1.HubClientInfoMessages.OnPutClientInfo (node.Messaging, (request, clientInfo, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
             V2_3_0.HubClientInfoMessages.OnGetClientInfos(node.Messaging, (request, cancellationToken) => Task.FromResult(ClientInfos_2_3_0()));
             V2_3_0.HubClientInfoMessages.OnPutClientInfo (node.Messaging, (request, clientInfo, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_2_1.TokenAuthorizationMessages.OnAuthorizeToken(node.Messaging, (request, authorizeToken, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
 
             var known = OCPIActionPermissions.All.Select(permission => permission.Action).ToHashSet(StringComparer.Ordinal);
 
