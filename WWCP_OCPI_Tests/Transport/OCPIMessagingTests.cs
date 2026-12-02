@@ -615,6 +615,10 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
             V2_3_0.HubClientInfoMessages.OnPutClientInfo (node.Messaging, (request, clientInfo, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
             V2_2_1.TokenAuthorizationMessages.OnAuthorizeToken(node.Messaging, (request, authorizeToken, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
             V2_3_0.TokenAuthorizationMessages.OnAuthorizeToken(node.Messaging, (request, authorizeToken, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages.  OnPutLocation    (node.Messaging, (request, location,       cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages.  OnPatchEVSE      (node.Messaging, (request, patchEVSE,      cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.   OnUnlockConnector(node.Messaging, (request, command,        cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.   OnCommandResult  (node.Messaging, (request, commandResult,  cancellationToken) => Task.FromResult(OCPIReply.Answer()));
 
             var known = OCPIActionPermissions.All.Select(permission => permission.Action).ToHashSet(StringComparer.Ordinal);
 

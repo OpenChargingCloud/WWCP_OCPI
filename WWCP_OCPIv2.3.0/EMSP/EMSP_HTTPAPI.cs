@@ -29,6 +29,7 @@ using Hermod = org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.OCPI;
 using cloud.charging.open.protocols.OCPI.Transport;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP;
 
 #endregion
@@ -3528,6 +3529,171 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    return authorization.InvalidParameters is null
                               ? OCPIReply.Answer(authorizationInfo)
                               : OCPIReply.Error (OCPIFrameErrors.NotFound, authorization.InvalidParameters, authorizationInfo);
+
+               });
+
+        #endregion
+
+
+        #region AnswerLocationsOverTheLine(Messaging)
+
+        /// <summary>
+        /// Take the locations CPOs send over the lines of a node - the messages
+        /// PutLocation and PatchEVSE - as those PUT and PATCHed over HTTP: into
+        /// the locations of this EMSP, from a CPO it is peered with alone.
+        /// </summary>
+        /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
+        public void AnswerLocationsOverTheLine(OCPIMessaging Messaging)
+        {
+
+            Messaging.OnPutLocation(async (request, location, cancellationToken) => {
+
+                if (NotPeeredWith(Party_Idv3.From(location.CountryCode, location.PartyId)) is { } notPeered)
+                    return notPeered;
+
+                var result = await CommonAPI.AddOrUpdateLocation(
+                                       location,
+                                       AllowDowngrades,
+                                       EventTrackingId:    request.EventTrackingId,
+                                       CancellationToken:  cancellationToken
+                                   ).ConfigureAwait(false);
+
+                return result.IsSuccess
+                           ? OCPIReply.Answer()
+                           : OCPIReply.Error(OCPIFrameErrors.FormationViolation,
+                                             result.ErrorResponse ?? $"The location '{location.Id}' was not taken.");
+
+            });
+
+            Messaging.OnPatchEVSE(async (request, patchEVSE, cancellationToken) => {
+
+                if (NotPeeredWith(patchEVSE.Party) is { } notPeered)
+                    return notPeered;
+
+                if (!CommonAPI.TryGetLocation(patchEVSE.Party, patchEVSE.LocationId, out var location))
+                    return OCPIReply.Error(OCPIFrameErrors.NotFound,
+                                           $"Unknown location '{patchEVSE.LocationId}' of '{patchEVSE.Party}'!");
+
+                if (!location.TryGetEVSE(patchEVSE.EVSEUId, out var evse))
+                    return OCPIReply.Error(OCPIFrameErrors.NotFound,
+                                           $"Unknown EVSE '{patchEVSE.EVSEUId}' at location '{patchEVSE.LocationId}' of '{patchEVSE.Party}'!");
+
+                var result = await CommonAPI.TryPatchEVSE(
+                                       location,
+                                       evse,
+                                       patchEVSE.Patch,
+                                       AllowDowngrades,
+                                       request.EventTrackingId,
+                                       null,
+                                       cancellationToken
+                                   ).ConfigureAwait(false);
+
+                return result.IsSuccess
+                           ? OCPIReply.Answer()
+                           : OCPIReply.Error(OCPIFrameErrors.FormationViolation,
+                                             result.ErrorResponse ?? $"The EVSE '{patchEVSE.EVSEUId}' was not patched.");
+
+            });
+
+        }
+
+        /// <summary>
+        /// Refused, where the given party is no CPO this EMSP is peered with.
+        /// </summary>
+        private OCPIReply? NotPeeredWith(Party_Idv3 Party)
+
+            => CommonAPI.GetRemoteParty(RemoteParty_Id.From(Party, Role.CPO)) is null
+
+                   ? OCPIReply.Error(OCPIFrameErrors.SecurityError,
+                                     $"'{Party}' is no CPO this EMSP is peered with!")
+
+                   : null;
+
+        #endregion
+
+        #region UnlockConnectorOverTheLine(Messaging, Destination, LocationId, EVSEUId, ConnectorId, CommandId = null, ...)
+
+        /// <summary>
+        /// Ask the CPO at the far end of a line to unlock a connector - the
+        /// message UnlockConnector -, as a POST to its commands/UNLOCK_CONNECTOR
+        /// over HTTP would: the command is kept under its id, and so are the
+        /// CPO's CommandResponse and, once it sends it, its CommandResult.
+        /// </summary>
+        /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
+        /// <param name="Destination">The CPO, as the line names it.</param>
+        /// <param name="LocationId">The location.</param>
+        /// <param name="EVSEUId">The EVSE.</param>
+        /// <param name="ConnectorId">The connector.</param>
+        /// <param name="CommandId">The id of the command - a new one where none is given.</param>
+        /// <param name="EventTrackingId">An event tracking identification.</param>
+        /// <param name="CancellationToken">A token to cancel the request.</param>
+        public async Task<OCPIMessageResult<CommandResponse>> UnlockConnectorOverTheLine(OCPIMessaging      Messaging,
+                                                                                         NetworkingNode_Id  Destination,
+                                                                                         Location_Id        LocationId,
+                                                                                         EVSE_UId           EVSEUId,
+                                                                                         Connector_Id       ConnectorId,
+                                                                                         Command_Id?        CommandId           = null,
+                                                                                         EventTracking_Id?  EventTrackingId     = null,
+                                                                                         CancellationToken  CancellationToken   = default)
+        {
+
+            var commandId  = CommandId ?? Command_Id.NewRandom();
+
+            var command    = new UnlockConnectorCommand(
+                                 LocationId,
+                                 EVSEUId,
+                                 ConnectorId,
+                                 CommonAPI.GetModuleURL(
+                                     Module_Id.Commands,
+                                     $"v{Version.Id}/emsp"
+                                 ) + $"UNLOCK_CONNECTOR/{commandId}",
+                                 commandId
+                             );
+
+            CommonAPI.CommandValueStore.AddOrUpdate(
+                commandId,
+                (id)    => CommandValues.FromCommand        (command),
+                (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+            );
+
+            var result = await Messaging.SendUnlockConnector(
+                                   Destination,
+                                   command,
+                                   EventTrackingId:    EventTrackingId,
+                                   CancellationToken:  CancellationToken
+                               ).ConfigureAwait(false);
+
+            if (result.Data is not null &&
+                CommonAPI.CommandValueStore.TryGetValue(commandId, out var commandValues))
+            {
+                commandValues.Response = result.Data;
+            }
+
+            return result;
+
+        }
+
+        #endregion
+
+        #region AnswerCommandResultsOverTheLine(Messaging)
+
+        /// <summary>
+        /// Take how the commands of this EMSP went, as CPOs send it over the
+        /// lines of a node - the message CommandResult -, as those POSTed to
+        /// the response_url of a command over HTTP: kept with the command.
+        /// </summary>
+        /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
+        public void AnswerCommandResultsOverTheLine(OCPIMessaging Messaging)
+
+            => Messaging.OnCommandResult((request, commandResult, cancellationToken) => {
+
+                   if (!CommonAPI.CommandValueStore.TryGetValue(commandResult.CommandId, out var commandValues))
+                       return Task.FromResult(OCPIReply.Error(OCPIFrameErrors.NotFound,
+                                                              $"Unknown command '{commandResult.CommandId}'!"));
+
+                   commandValues.Result = commandResult.Result;
+
+                   return Task.FromResult(OCPIReply.Answer());
 
                });
 
