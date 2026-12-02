@@ -79,7 +79,8 @@ namespace cloud.charging.open.protocols.OCPI.Node
                                                       ConnectionEntry  Connection)
 
             => Connection.Inbound &&
-               NetworkingNode_Id.TryParse(Connection.InboundName, out var cameUnder) &&
+               Connection.InboundName is String inboundName &&
+               NetworkingNode_Id.TryParse(inboundName, out var cameUnder) &&
                Messaging.LineTo(cameUnder) is not null
                    ? cameUnder
                    : WWCPNode.NextHopOf(Connection);

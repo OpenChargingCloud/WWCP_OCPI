@@ -3653,7 +3653,9 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             CommonAPI.CommandValueStore.AddOrUpdate(
                 commandId,
                 (id)    => CommandValues.FromCommand        (command),
-                (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                (id, c) => c.UpstreamCommand is IOCPICommand upstreamCommand
+                               ? CommandValues.FromUpstreamCommand(command, upstreamCommand)
+                               : CommandValues.FromCommand        (command)
             );
 
             var result = await Messaging.SendUnlockConnector(
