@@ -57,7 +57,7 @@ namespace cloud.charging.open.protocols.OCPI.Node
 
         #endregion
 
-        #region Protocol(NetworkingNode, Versions, Presets = null)
+        #region Protocol(NetworkingNode, Versions, Presets = null, PeerPresets = null)
 
         /// <summary>
         /// OCPI as the protocol of a message server of a node.
@@ -65,9 +65,11 @@ namespace cloud.charging.open.protocols.OCPI.Node
         /// <param name="NetworkingNode">The networking node of OCPI its servers are attached to, now.</param>
         /// <param name="Versions">The versions the node speaks; only those OCPI goes over a WebSocket or SSH in are served (see <see cref="Versions(IEnumerable{String})"/>).</param>
         /// <param name="Presets">The rights profiles the node brings for whoever connects - "readOnly", say -; "full" every protocol has.</param>
+        /// <param name="PeerPresets">The rights profiles the node brings for its peers of OCPI - those it dials, and those let in as inbound connections -: one per role but Custom, "peer.observer" and so on, and any other a peer may be given by its name. Their rights are read with the same catalogue as those of the logins.</param>
         public static MessageServerProtocol Protocol(Func<OCPINetworkingNode>        NetworkingNode,
                                                      IEnumerable<String>             Versions,
-                                                     IReadOnlyList<RightsProfile>?   Presets   = null)
+                                                     IReadOnlyList<RightsProfile>?   Presets       = null,
+                                                     IReadOnlyList<RightsProfile>?   PeerPresets   = null)
 
             => new (
                    Name:                   Name,
@@ -92,7 +94,8 @@ namespace cloud.charging.open.protocols.OCPI.Node
                                                                   ),
                    AttachSshServer:        version => NetworkingNode().AttachSshServer(version),
                    Actions:                OCPIActionPermissions.All,
-                   Presets:                Presets
+                   Presets:                Presets,
+                   PeerPresets:            PeerPresets
                );
 
         #endregion
