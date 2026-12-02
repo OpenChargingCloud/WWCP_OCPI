@@ -49,7 +49,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             ActionPermission.Needs("GetClientInfos", "hubclientinfo:read"),
             ActionPermission.Needs("PutClientInfo",  "hubclientinfo:edit"),
 
-            // Tokens, 2.2.1: a CPO asks an EMSP whether a token may charge
+            // Tokens, 2.2.1 and 2.3.0: a CPO asks an EMSP whether a token may charge
             // now - real-time authorization, which changes nothing there.
             ActionPermission.Needs("AuthorizeToken", "tokens:read")
 

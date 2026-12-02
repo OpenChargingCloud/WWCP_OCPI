@@ -28,6 +28,7 @@ using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using Hermod = org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.OCPI;
+using cloud.charging.open.protocols.OCPI.Transport;
 using cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP;
 
 #endregion
@@ -2935,6 +2936,603 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// one that throws allows nothing.
         /// </remarks>
         public event OnLocalTokenAuthorizationDelegate? OnLocalTokenAuthorization;
+
+
+        #region TokenAuthorization
+
+        /// <summary>
+        /// What this EMSP answers to a real-time authorization: what it allows
+        /// the token - or nothing, where it does not know the token -, and
+        /// what the CPO asked with that is wrong, where something is.
+        /// </summary>
+        /// <param name="AuthorizationInfo">What this EMSP allows the token, or null where it does not know it.</param>
+        /// <param name="InvalidParameters">What the CPO asked with that is wrong - a location or EVSEs this EMSP does not know -, or null.</param>
+        public sealed record TokenAuthorization(AuthorizationInfo?  AuthorizationInfo,
+                                                String?             InvalidParameters);
+
+        #endregion
+
+        #region AuthorizeToken(From, To, CPOId, CPOs, TokenId, RequestedTokenType, LocationReference, EventTrackingId, CancellationToken)
+
+        /// <summary>
+        /// A real-time authorization, answered as this EMSP answers it, however
+        /// it was asked: over HTTP, as a POST to {uid}/authorize of its tokens
+        /// module, or as the message AuthorizeToken over a line of OCPI - with
+        /// the events OnPostTokenRequest and OnPostTokenResponse, the delegate
+        /// OnRFIDAuthToken, or the tokens of this EMSP and the filters
+        /// OnLocalTokenAuthorization.
+        /// </summary>
+        /// <param name="From">The CPO asking, where it says so.</param>
+        /// <param name="To">The party of this EMSP asked, where the CPO says so.</param>
+        /// <param name="CPOId">The CPO asking, as its access token or its line says it.</param>
+        /// <param name="CPOs">The CPOs the one asking is: those of its access token, or the one of its line.</param>
+        /// <param name="TokenId">The token.</param>
+        /// <param name="RequestedTokenType">The type of the token.</param>
+        /// <param name="LocationReference">Where the CPO wants to charge, where it says so.</param>
+        /// <param name="EventTrackingId">An event tracking identification.</param>
+        /// <param name="CancellationToken">A token to cancel the authorization.</param>
+        public async Task<TokenAuthorization> AuthorizeToken(Party_Idv3?              From,
+                                                             Party_Idv3?              To,
+                                                             Party_Idv3?              CPOId,
+                                                             IEnumerable<Party_Idv3>  CPOs,
+                                                             Token_Id                 TokenId,
+                                                             TokenType                RequestedTokenType,
+                                                             LocationReference?       LocationReference,
+                                                             EventTracking_Id         EventTrackingId,
+                                                             CancellationToken        CancellationToken)
+        {
+
+            var cpos               = CPOs.ToArray();
+            var locationReference  = LocationReference;
+
+            #region Send OnPostTokenRequest event
+
+            var startTime  = Timestamp.Now;
+            var stopwatch  = Stopwatch.StartNew();
+
+            Counters.PostToken.IncRequests_OK();
+
+            await LogEvent(
+                      OnPostTokenRequest,
+                      loggingDelegate => loggingDelegate.Invoke(
+                          startTime,
+                          this,
+                          EventTrackingId,
+                          From?.CountryCode ?? CPOId?.CountryCode,
+                          From?.PartyId     ?? CPOId?.PartyId,
+                          To?.  CountryCode,
+                          To?.  PartyId,
+                          TokenId,
+                          RequestedTokenType,
+                          locationReference,
+                          CancellationToken
+                      )
+                  );
+
+            #endregion
+
+
+            #region OnRFIDAuthToken...
+
+            AuthorizationInfo? authorizationInfo = null;
+
+            var onRFIDAuthTokenLocal = OnRFIDAuthToken;
+            if (onRFIDAuthTokenLocal is not null)
+            {
+
+                try
+                {
+
+                    var result = await onRFIDAuthTokenLocal(
+                                           From?.CountryCode ?? CommonAPI.DefaultPartyId.CountryCode,
+                                           From?.PartyId     ?? CommonAPI.DefaultPartyId.PartyId,
+                                           To?.  CountryCode ?? CommonAPI.DefaultPartyId.CountryCode,
+                                           To?.  PartyId     ?? CommonAPI.DefaultPartyId.PartyId,
+                                           TokenId,
+                                           RequestedTokenType,
+                                           locationReference
+                                       );
+
+                    authorizationInfo = result;
+
+                }
+                catch (Exception e)
+                {
+
+                    Counters.PostToken.IncResponses_Error();
+
+                    authorizationInfo = new AuthorizationInfo(
+                                            AllowedType.NOT_ALLOWED,
+                                            new Token(
+                                                CommonAPI.DefaultPartyId.CountryCode,
+                                                CommonAPI.DefaultPartyId.PartyId,
+                                                TokenId,
+                                                RequestedTokenType,
+                                                Contract_Id.Parse($"{CommonAPI.DefaultPartyId.ToString(Role.EMSP)}-{TokenId}"),
+                                                $"Could not call {nameof(EMSP_HTTPAPI)}.OnRFIDAuthToken(...): {e.Message}",
+                                                false,
+                                                WhitelistType.NEVER
+                                            )
+                                        );
+
+                }
+
+            }
+
+            #endregion
+
+            #region ...or check local
+
+            else
+            {
+
+                #region Check existing token
+
+                if (!CommonAPI.TryGetTokenStatus(
+                        To ?? CommonAPI.DefaultPartyId,
+                        TokenId,
+                        out var _tokenStatus) ||
+                    (_tokenStatus.Token.Type != RequestedTokenType))
+                {
+
+                    return new TokenAuthorization(null, null);
+
+                }
+
+                #endregion
+
+                authorizationInfo = new AuthorizationInfo(
+                                        _tokenStatus.Status,
+                                        _tokenStatus.Token,
+                                        _tokenStatus.LocationReference,
+                                        AuthorizationReference.NewRandom()
+                                        //new DisplayText(
+                                        //    _tokenStatus.Token.UILanguage ?? Languages.en,
+                                        //    responseText
+                                        //)
+                                    );
+
+                #region Parse optional LocationReference JSON
+
+                if (locationReference.HasValue)
+                {
+
+                    Location? validLocation = null;
+
+                    if (From.HasValue)
+                    {
+
+                        if (!CommonAPI.TryGetLocation(
+                            From.Value,
+                            locationReference.Value.LocationId,
+                            out validLocation))
+                        {
+
+                            return new TokenAuthorization(
+                                       new AuthorizationInfo(
+                                           AllowedType.NOT_ALLOWED,
+                                           _tokenStatus.Token,
+                                           locationReference.Value,
+                                           null,
+                                           new DisplayText(Languages.en, "The given location is unknown!")
+                                       ),
+                                       "The given location is unknown!"
+                                   );
+
+                        }
+
+                    }
+
+                    else
+                    {
+
+                        if (cpos.Length != 1)
+                        {
+
+                            return new TokenAuthorization(
+                                new AuthorizationInfo(
+                                    AllowedType.NOT_ALLOWED,
+                                    _tokenStatus.Token,
+                                    locationReference.Value
+                                ),
+                                "Could not determine the country code and party identification of the given location!"
+                            );
+
+                        }
+
+
+                        if (!CommonAPI.TryGetLocation(
+                            cpos[0],
+                            locationReference.Value.LocationId,
+                            out validLocation))
+                        {
+
+                            return new TokenAuthorization(
+                                new AuthorizationInfo(
+                                    AllowedType.NOT_ALLOWED,
+                                    _tokenStatus.Token,
+                                    locationReference.Value,
+                                    null,
+                                    new DisplayText(Languages.en, "The given location is unknown!")
+                                ),
+                                "The given location is unknown!"
+                            );
+
+                        }
+
+                    }
+
+
+                    if (locationReference.Value.EVSEUIds.SafeAny())
+                    {
+
+                        locationReference = new LocationReference(
+                                                locationReference.Value.LocationId,
+                                                locationReference.Value.EVSEUIds.Where(evseuid => validLocation.EVSEExists(evseuid))
+                                            );
+
+                        if (!locationReference.Value.EVSEUIds.SafeAny())
+                        {
+
+                            return new TokenAuthorization(
+                                new AuthorizationInfo(
+                                    AllowedType.NOT_ALLOWED,
+                                    _tokenStatus.Token,
+                                    locationReference.Value,
+                                    null,
+                                    new DisplayText(
+                                        Languages.en,
+                                        locationReference.Value.EVSEUIds.Count() == 1
+                                            ? "The EVSE at the given location is unknown!"
+                                            : "The EVSEs at the given location are unknown!"
+                                    )
+                                ),
+                                locationReference.Value.EVSEUIds.Count() == 1
+                                    ? "The EVSE at the given location is unknown!"
+                                    : "The EVSEs at the given location are unknown!"
+                            );
+
+                        }
+
+                    }
+
+                }
+
+                #endregion
+
+                #region OnLocalTokenAuthorization: filters that may take it back
+
+                if (authorizationInfo is not null &&
+                    authorizationInfo.Allowed == AllowedType.ALLOWED &&
+                    OnLocalTokenAuthorization is OnLocalTokenAuthorizationDelegate filters)
+                {
+
+                    var from      = From ?? (cpos.Length == 1 ? cpos[0] : null);
+
+                    AllowedType? filtered = null;
+
+                    foreach (var filter in filters.GetInvocationList().Cast<OnLocalTokenAuthorizationDelegate>())
+                    {
+
+                        try
+                        {
+                            filtered = await filter(
+                                                 from,
+                                                 To ?? CommonAPI.DefaultPartyId,
+                                                 _tokenStatus,
+                                                 locationReference,
+                                                 CancellationToken
+                                             );
+                        }
+                        catch (Exception)
+                        {
+                            filtered = AllowedType.NOT_ALLOWED;
+                        }
+
+                        if (filtered.HasValue && filtered.Value != AllowedType.ALLOWED)
+                            break;
+
+                    }
+
+                    if (filtered.HasValue && filtered.Value != AllowedType.ALLOWED)
+                        authorizationInfo = new AuthorizationInfo(
+                                                filtered.Value,
+                                                authorizationInfo.Token,
+                                                authorizationInfo.Location,
+                                                authorizationInfo.AuthorizationReference
+                                            );
+
+                }
+
+                #endregion
+
+            }
+
+            authorizationInfo ??= new AuthorizationInfo(
+                                      AllowedType.NOT_ALLOWED,
+                                      new Token(
+                                          CommonAPI.DefaultPartyId.CountryCode,
+                                          CommonAPI.DefaultPartyId.PartyId,
+                                          TokenId,
+                                          RequestedTokenType,
+                                          Contract_Id.Parse($"{CommonAPI.DefaultPartyId.ToString(Role.EMSP)}-{TokenId}"),
+                                          "Internal Error!",
+                                          false,
+                                          WhitelistType.NEVER
+                                      )
+                                  );
+
+            #endregion
+
+            // too little information like e.g. no LocationReferences provided:
+            //   => status_code 2002
+
+            #region Set a user-friendly response message for the ev driver
+
+            var responseText = "An error occurred!";
+
+            if (!authorizationInfo.Info.HasValue)
+            {
+
+                #region ALLOWED
+
+                if (authorizationInfo.Allowed == AllowedType.ALLOWED)
+                {
+
+                    Counters.PostToken.IncResponses_OK();
+
+                    responseText = "Charging allowed!";
+
+                    if (authorizationInfo.Token?.UILanguage.HasValue == true)
+                    {
+                        switch (authorizationInfo.Token.UILanguage.Value)
+                        {
+                            case Languages.de:
+                                responseText = "Der Ladevorgang wird gestartet!";
+                                break;
+                        }
+                    }
+
+                }
+
+                #endregion
+
+                #region BLOCKED
+
+                else if (authorizationInfo.Allowed == AllowedType.BLOCKED)
+                {
+
+                    Counters.PostToken.IncResponses_OK();
+
+                    responseText = "Sorry, your token is blocked!";
+
+                    if (authorizationInfo.Token?.UILanguage.HasValue == true)
+                    {
+                        switch (authorizationInfo.Token.UILanguage.Value)
+                        {
+                            case Languages.de:
+                                responseText = "Autorisierung fehlgeschlagen!";
+                                break;
+                        }
+                    }
+
+                }
+
+                #endregion
+
+                #region EXPIRED
+
+                else if (authorizationInfo.Allowed == AllowedType.EXPIRED)
+                {
+
+                    Counters.PostToken.IncResponses_OK();
+
+                    responseText = "Sorry, your token has expired!";
+
+                    if (authorizationInfo.Token?.UILanguage.HasValue == true)
+                    {
+                        switch (authorizationInfo.Token.UILanguage.Value)
+                        {
+                            case Languages.de:
+                                responseText = "Autorisierungstoken ungültig!";
+                                break;
+                        }
+                    }
+
+                }
+
+                #endregion
+
+                #region NO_CREDIT
+
+                else if (authorizationInfo.Allowed == AllowedType.NO_CREDIT)
+                {
+
+                    Counters.PostToken.IncResponses_OK();
+
+                    responseText = "Sorry, your have not enough credits for charging!";
+
+                    if (authorizationInfo.Token?.UILanguage.HasValue == true)
+                    {
+                        switch (authorizationInfo.Token.UILanguage.Value)
+                        {
+                            case Languages.de:
+                                responseText = "Nicht genügend Ladeguthaben!";
+                                break;
+                        }
+                    }
+
+                }
+
+                #endregion
+
+                #region NOT_ALLOWED
+
+                else if (authorizationInfo.Allowed == AllowedType.NOT_ALLOWED)
+                {
+
+                    Counters.PostToken.IncResponses_OK();
+
+                    responseText = "Sorry, charging is not allowed!";
+
+                    if (authorizationInfo.Token?.UILanguage.HasValue == true)
+                    {
+                        switch (authorizationInfo.Token.UILanguage.Value)
+                        {
+                            case Languages.de:
+                                responseText = "Autorisierung abgelehnt!";
+                                break;
+                        }
+                    }
+
+                }
+
+                #endregion
+
+                #region default
+
+                else
+                {
+
+                    Counters.PostToken.IncResponses_Error();
+
+                    responseText = "An error occurred!";
+
+                    if (authorizationInfo.Token?.UILanguage.HasValue == true)
+                    {
+                        switch (authorizationInfo.Token.UILanguage.Value)
+                        {
+                            case Languages.de:
+                                responseText = "Ein Fehler ist aufgetreten!";
+                                break;
+                        }
+                    }
+
+                }
+
+                #endregion
+
+            }
+
+            var authorizationInfo2 = new AuthorizationInfo(
+                                         authorizationInfo.Allowed,
+                                         authorizationInfo.Token,
+                                         authorizationInfo.Location,
+                                         authorizationInfo.AuthorizationReference ?? AuthorizationReference.NewRandom(),
+                                         authorizationInfo.Info                   ?? new DisplayText(
+                                                                                         authorizationInfo.Token?.UILanguage ?? Languages.en,
+                                                                                         responseText
+                                                                                     ),
+                                         authorizationInfo.RemoteParty,
+                                         authorizationInfo.Runtime
+                                     );
+
+            #endregion
+
+
+            #region Send OnPostTokenResponse event
+
+            var endTime = Timestamp.Now;
+            stopwatch.Stop();
+
+            await LogEvent(
+                      OnPostTokenResponse,
+                      loggingDelegate => loggingDelegate.Invoke(
+                          endTime,
+                          this,
+                          EventTrackingId,
+                          From?.CountryCode ?? CPOId?.CountryCode,
+                          From?.PartyId     ?? CPOId?.PartyId,
+                          To?.  CountryCode,
+                          To?.  PartyId,
+                          TokenId,
+                          RequestedTokenType,
+                          locationReference,
+                          authorizationInfo2,
+                          stopwatch.Elapsed,
+                          CancellationToken
+                      )
+                  );
+
+            #endregion
+
+
+            return new TokenAuthorization(authorizationInfo2, null);
+
+        }
+
+        #endregion
+
+        #region AnswerAuthorizationsOverTheLine(Messaging)
+
+        /// <summary>
+        /// Answer the real-time authorizations CPOs ask over the lines of a node
+        /// - the message AuthorizeToken - as those asked over HTTP are answered,
+        /// see AuthorizeToken(...).
+        /// </summary>
+        /// <remarks>
+        /// Who asks is the CPO the line is of, where the node says so, or else
+        /// the one the request names - and only a CPO this EMSP is peered with
+        /// is answered. A token this EMSP does not know is NotFound, and so is a
+        /// location or EVSEs it does not know, with what it allows the token in
+        /// the details.
+        /// </remarks>
+        /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
+        public void AnswerAuthorizationsOverTheLine(OCPIMessaging Messaging)
+
+            => Messaging.OnAuthorizeToken(async (request, authorizeToken, cancellationToken) => {
+
+                   if (request.Party is not null &&
+                       authorizeToken.From.HasValue &&
+                       authorizeToken.From.Value != request.Party.Id)
+                   {
+                       return OCPIReply.Error(OCPIFrameErrors.SecurityError,
+                                              $"The line is of '{request.Party.Id}', and the request says it is of '{authorizeToken.From.Value}'!");
+                   }
+
+                   var from = request.Party?.Id ?? authorizeToken.From;
+
+                   if (!from.HasValue)
+                       return OCPIReply.Error(OCPIFrameErrors.SecurityError,
+                                              "Say which CPO asks: 'from_country_code' and 'from_party_id'!");
+
+                   var remoteParty = CommonAPI.GetRemoteParty(RemoteParty_Id.From(from.Value, Role.CPO));
+
+                   if (remoteParty is null)
+                       return OCPIReply.Error(OCPIFrameErrors.SecurityError,
+                                              $"'{from.Value}' is no CPO this EMSP is peered with!");
+
+                   var authorization = await AuthorizeToken(
+                                                 from,
+                                                 authorizeToken.To,
+                                                 from,
+                                                 [ from.Value ],
+                                                 authorizeToken.TokenId,
+                                                 authorizeToken.TokenType,
+                                                 authorizeToken.LocationReference,
+                                                 request.EventTrackingId,
+                                                 cancellationToken
+                                             ).ConfigureAwait(false);
+
+                   if (authorization.AuthorizationInfo is null)
+                       return OCPIReply.Error(OCPIFrameErrors.NotFound,
+                                              "Unknown token!");
+
+                   var authorizationInfo = authorization.AuthorizationInfo.ToJSON(
+                                               CustomAuthorizationInfoSerializer,
+                                               CustomTokenSerializer,
+                                               CustomLocationReferenceSerializer,
+                                               CustomDisplayTextSerializer
+                                           );
+
+                   return authorization.InvalidParameters is null
+                              ? OCPIReply.Answer(authorizationInfo)
+                              : OCPIReply.Error (OCPIFrameErrors.NotFound, authorization.InvalidParameters, authorizationInfo);
+
+               });
+
+        #endregion
+
 
 
         #region Domain Events
@@ -7624,530 +8222,57 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                     #endregion
 
 
-                    #region Send OnPostTokenRequest event
-
-                    var startTime  = Timestamp.Now;
-                    var stopwatch  = Stopwatch.StartNew();
-
-                    Counters.PostToken.IncRequests_OK();
-
-                    await LogEvent(
-                              OnPostTokenRequest,
-                              loggingDelegate => loggingDelegate.Invoke(
-                                  startTime,
-                                  this,
-                                  request.HTTPRequest.EventTrackingId,
-                                  request.From?.CountryCode ?? request.CPOId?.CountryCode,
-                                  request.From?.PartyId     ?? request.CPOId?.PartyId,
-                                  request.To?.  CountryCode,
-                                  request.To?.  PartyId,
-                                  tokenId.Value,
-                                  requestedTokenType,
-                                  locationReference,
-                                  request.HTTPRequest.CancellationToken
-                              )
-                          );
-
-                    #endregion
-
-
-                    #region OnRFIDAuthToken...
-
-                    AuthorizationInfo? authorizationInfo = null;
-
-                    var onRFIDAuthTokenLocal = OnRFIDAuthToken;
-                    if (onRFIDAuthTokenLocal is not null)
-                    {
-
-                        try
-                        {
-
-                            var result = await onRFIDAuthTokenLocal(
-                                                   request.From?.CountryCode ?? CommonAPI.DefaultPartyId.CountryCode,
-                                                   request.From?.PartyId     ?? CommonAPI.DefaultPartyId.PartyId,
-                                                   request.To?.  CountryCode ?? CommonAPI.DefaultPartyId.CountryCode,
-                                                   request.To?.  PartyId     ?? CommonAPI.DefaultPartyId.PartyId,
-                                                   tokenId.Value,
-                                                   requestedTokenType,
-                                                   locationReference
-                                               );
-
-                            authorizationInfo = result;
-
-                        }
-                        catch (Exception e)
-                        {
-
-                            Counters.PostToken.IncResponses_Error();
-
-                            authorizationInfo = new AuthorizationInfo(
-                                                    AllowedType.NOT_ALLOWED,
-                                                    new Token(
-                                                        CommonAPI.DefaultPartyId.CountryCode,
-                                                        CommonAPI.DefaultPartyId.PartyId,
-                                                        tokenId.Value,
-                                                        requestedTokenType,
-                                                        Contract_Id.Parse($"{CommonAPI.DefaultPartyId.ToString(Role.EMSP)}-{tokenId}"),
-                                                        $"Could not call {nameof(EMSP_HTTPAPI)}.OnRFIDAuthToken(...): {e.Message}",
-                                                        false,
-                                                        WhitelistType.NEVER
-                                                    )
-                                                );
-
-                        }
-
-                    }
-
-                    #endregion
-
-                    #region ...or check local
-
-                    else
-                    {
-
-                        #region Check existing token
-
-                        if (!CommonAPI.TryGetTokenStatus(
-                                request.To ?? CommonAPI.DefaultPartyId,
-                                tokenId.Value,
-                                out var _tokenStatus) ||
-                            (_tokenStatus.Token.Type != requestedTokenType))
-                        {
-
-                            return new OCPIResponse.Builder(request) {
-                                       StatusCode           = StatusCode.ClientErrors.UnknownToken,
-                                       StatusMessage        = "Unknown token!",
-                                       HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
-                                           HTTPStatusCode             = HTTPStatusCode.NotFound,
-                                           AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
-                                           AccessControlAllowHeaders  = [ "Authorization" ]
-                                       }
-                                   };
-
-                        }
-
-                        #endregion
-
-                        authorizationInfo = new AuthorizationInfo(
-                                                _tokenStatus.Status,
-                                                _tokenStatus.Token,
-                                                _tokenStatus.LocationReference,
-                                                AuthorizationReference.NewRandom()
-                                                //new DisplayText(
-                                                //    _tokenStatus.Token.UILanguage ?? Languages.en,
-                                                //    responseText
-                                                //)
-                                            );
-
-                        #region Parse optional LocationReference JSON
-
-                        if (locationReference.HasValue)
-                        {
-
-                            Location? validLocation = null;
-
-                            if (request.From.HasValue)
-                            {
-
-                                if (!CommonAPI.TryGetLocation(
-                                    request.From.Value,
-                                    locationReference.Value.LocationId,
-                                    out validLocation))
-                                {
-
-                                    return new OCPIResponse.Builder(request) {
-                                               StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
-                                               StatusMessage        = "The given location is unknown!",
-                                               Data                 = new AuthorizationInfo(
-                                                                          AllowedType.NOT_ALLOWED,
-                                                                          _tokenStatus.Token,
-                                                                          locationReference.Value,
-                                                                          null,
-                                                                          new DisplayText(Languages.en, "The given location is unknown!")
-                                                                      ).ToJSON(
-                                                                            CustomAuthorizationInfoSerializer,
-                                                                            CustomTokenSerializer,
-                                                                            CustomLocationReferenceSerializer,
-                                                                            CustomDisplayTextSerializer
-                                                                        ),
-                                               HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
-                                                   HTTPStatusCode             = HTTPStatusCode.NotFound,
-                                                   AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
-                                                   AccessControlAllowHeaders  = [ "Authorization" ]
-                                               }
-                                           };
-
-                                }
-
-                            }
-
-                            else
-                            {
-
-                                if (request.LocalAccessInfo.Roles.Where(role => role.Role == Role.CPO).Count() != 1)
-                                {
-
-                                    return new OCPIResponse.Builder(request) {
-                                        StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
-                                        StatusMessage        = "Could not determine the country code and party identification of the given location!",
-                                        Data                 = new AuthorizationInfo(
-                                                                   AllowedType.NOT_ALLOWED,
-                                                                   _tokenStatus.Token,
-                                                                   locationReference.Value
-                                                               ).ToJSON(
-                                                                     CustomAuthorizationInfoSerializer,
-                                                                     CustomTokenSerializer,
-                                                                     CustomLocationReferenceSerializer,
-                                                                     CustomDisplayTextSerializer
-                                                                 ),
-                                        HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
-                                            HTTPStatusCode             = HTTPStatusCode.NotFound,
-                                            AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
-                                            AccessControlAllowHeaders  = [ "Authorization" ]
-                                        }
-                                    };
-
-                                }
-
-                                var allTheirCPORoles = request.LocalAccessInfo.Roles.Where(role => role.Role == Role.CPO).ToArray();
-
-                                if (!CommonAPI.TryGetLocation(
-                                    allTheirCPORoles[0].PartyId,
-                                    locationReference.Value.LocationId,
-                                    out validLocation))
-                                {
-
-                                    return new OCPIResponse.Builder(request) {
-                                        StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
-                                        StatusMessage        = "The given location is unknown!",
-                                        Data                 = new AuthorizationInfo(
-                                                                   AllowedType.NOT_ALLOWED,
-                                                                   _tokenStatus.Token,
-                                                                   locationReference.Value,
-                                                                   null,
-                                                                   new DisplayText(Languages.en, "The given location is unknown!")
-                                                               ).ToJSON(
-                                                                     CustomAuthorizationInfoSerializer,
-                                                                     CustomTokenSerializer,
-                                                                     CustomLocationReferenceSerializer,
-                                                                     CustomDisplayTextSerializer
-                                                                 ),
-                                        HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
-                                            HTTPStatusCode             = HTTPStatusCode.NotFound,
-                                            AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
-                                            AccessControlAllowHeaders  = [ "Authorization" ]
-                                        }
-                                    };
-
-                                }
-
-                            }
-
-
-                            if (locationReference.Value.EVSEUIds.SafeAny())
-                            {
-
-                                locationReference = new LocationReference(
-                                                        locationReference.Value.LocationId,
-                                                        locationReference.Value.EVSEUIds.Where(evseuid => validLocation.EVSEExists(evseuid))
-                                                    );
-
-                                if (!locationReference.Value.EVSEUIds.SafeAny())
-                                {
-
-                                    return new OCPIResponse.Builder(request) {
-                                        StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
-                                        StatusMessage        = locationReference.Value.EVSEUIds.Count() == 1
-                                                                   ? "The EVSE at the given location is unknown!"
-                                                                   : "The EVSEs at the given location are unknown!",
-                                        Data                 = new AuthorizationInfo(
-                                                                   AllowedType.NOT_ALLOWED,
-                                                                   _tokenStatus.Token,
-                                                                   locationReference.Value,
-                                                                   null,
-                                                                   new DisplayText(
-                                                                       Languages.en,
-                                                                       locationReference.Value.EVSEUIds.Count() == 1
-                                                                           ? "The EVSE at the given location is unknown!"
-                                                                           : "The EVSEs at the given location are unknown!"
-                                                                   )
-                                                               ).ToJSON(
-                                                                     CustomAuthorizationInfoSerializer,
-                                                                     CustomTokenSerializer,
-                                                                     CustomLocationReferenceSerializer,
-                                                                     CustomDisplayTextSerializer
-                                                                 ),
-                                        HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
-                                            HTTPStatusCode             = HTTPStatusCode.NotFound,
-                                            AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
-                                            AccessControlAllowHeaders  = [ "Authorization" ]
-                                        }
-                                    };
-
-                                }
-
-                            }
-
-                        }
-
-                        #endregion
-
-                        #region OnLocalTokenAuthorization: filters that may take it back
-
-                        if (authorizationInfo is not null &&
-                            authorizationInfo.Allowed == AllowedType.ALLOWED &&
-                            OnLocalTokenAuthorization is OnLocalTokenAuthorizationDelegate filters)
-                        {
-
-                            var cpoRoles  = request.LocalAccessInfo?.Roles.Where(role => role.Role == Role.CPO).ToArray() ?? [];
-                            var from      = request.From ?? (cpoRoles.Length == 1 ? cpoRoles[0].PartyId : null);
-
-                            AllowedType? filtered = null;
-
-                            foreach (var filter in filters.GetInvocationList().Cast<OnLocalTokenAuthorizationDelegate>())
-                            {
-
-                                try
-                                {
-                                    filtered = await filter(
-                                                         from,
-                                                         request.To ?? CommonAPI.DefaultPartyId,
-                                                         _tokenStatus,
-                                                         locationReference,
-                                                         request.HTTPRequest.CancellationToken
-                                                     );
-                                }
-                                catch (Exception)
-                                {
-                                    filtered = AllowedType.NOT_ALLOWED;
-                                }
-
-                                if (filtered.HasValue && filtered.Value != AllowedType.ALLOWED)
-                                    break;
-
-                            }
-
-                            if (filtered.HasValue && filtered.Value != AllowedType.ALLOWED)
-                                authorizationInfo = new AuthorizationInfo(
-                                                        filtered.Value,
-                                                        authorizationInfo.Token,
-                                                        authorizationInfo.Location,
-                                                        authorizationInfo.AuthorizationReference
-                                                    );
-
-                        }
-
-                        #endregion
-
-                    }
-
-                    authorizationInfo ??= new AuthorizationInfo(
-                                              AllowedType.NOT_ALLOWED,
-                                              new Token(
-                                                  CommonAPI.DefaultPartyId.CountryCode,
-                                                  CommonAPI.DefaultPartyId.PartyId,
+                    var authorization = await AuthorizeToken(
+                                                  request.From,
+                                                  request.To,
+                                                  request.CPOId.HasValue
+                                                      ? Party_Idv3.From(request.CPOId.Value.CountryCode, request.CPOId.Value.PartyId)
+                                                      : null,
+                                                  request.LocalAccessInfo?.Roles.Where(role => role.Role == Role.CPO).Select(role => role.PartyId) ?? [],
                                                   tokenId.Value,
                                                   requestedTokenType,
-                                                  Contract_Id.Parse($"{CommonAPI.DefaultPartyId.ToString(Role.EMSP)}-{tokenId}"),
-                                                  "Internal Error!",
-                                                  false,
-                                                  WhitelistType.NEVER
-                                              )
-                                          );
+                                                  locationReference,
+                                                  request.HTTPRequest.EventTrackingId,
+                                                  request.HTTPRequest.CancellationToken
+                                              );
+
+                    #region An unknown token
+
+                    if (authorization.AuthorizationInfo is null)
+                        return new OCPIResponse.Builder(request) {
+                                   StatusCode           = StatusCode.ClientErrors.UnknownToken,
+                                   StatusMessage        = "Unknown token!",
+                                   HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                       HTTPStatusCode             = HTTPStatusCode.NotFound,
+                                       AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                       AccessControlAllowHeaders  = [ "Authorization" ]
+                                   }
+                               };
 
                     #endregion
 
-                    // too little information like e.g. no LocationReferences provided:
-                    //   => status_code 2002
+                    #region A location or EVSEs this EMSP does not know
 
-                    #region Set a user-friendly response message for the ev driver
-
-                    var responseText = "An error occurred!";
-
-                    if (!authorizationInfo.Info.HasValue)
-                    {
-
-                        #region ALLOWED
-
-                        if (authorizationInfo.Allowed == AllowedType.ALLOWED)
-                        {
-
-                            Counters.PostToken.IncResponses_OK();
-
-                            responseText = "Charging allowed!";
-
-                            if (authorizationInfo.Token?.UILanguage.HasValue == true)
-                            {
-                                switch (authorizationInfo.Token.UILanguage.Value)
-                                {
-                                    case Languages.de:
-                                        responseText = "Der Ladevorgang wird gestartet!";
-                                        break;
-                                }
-                            }
-
-                        }
-
-                        #endregion
-
-                        #region BLOCKED
-
-                        else if (authorizationInfo.Allowed == AllowedType.BLOCKED)
-                        {
-
-                            Counters.PostToken.IncResponses_OK();
-
-                            responseText = "Sorry, your token is blocked!";
-
-                            if (authorizationInfo.Token?.UILanguage.HasValue == true)
-                            {
-                                switch (authorizationInfo.Token.UILanguage.Value)
-                                {
-                                    case Languages.de:
-                                        responseText = "Autorisierung fehlgeschlagen!";
-                                        break;
-                                }
-                            }
-
-                        }
-
-                        #endregion
-
-                        #region EXPIRED
-
-                        else if (authorizationInfo.Allowed == AllowedType.EXPIRED)
-                        {
-
-                            Counters.PostToken.IncResponses_OK();
-
-                            responseText = "Sorry, your token has expired!";
-
-                            if (authorizationInfo.Token?.UILanguage.HasValue == true)
-                            {
-                                switch (authorizationInfo.Token.UILanguage.Value)
-                                {
-                                    case Languages.de:
-                                        responseText = "Autorisierungstoken ungültig!";
-                                        break;
-                                }
-                            }
-
-                        }
-
-                        #endregion
-
-                        #region NO_CREDIT
-
-                        else if (authorizationInfo.Allowed == AllowedType.NO_CREDIT)
-                        {
-
-                            Counters.PostToken.IncResponses_OK();
-
-                            responseText = "Sorry, your have not enough credits for charging!";
-
-                            if (authorizationInfo.Token?.UILanguage.HasValue == true)
-                            {
-                                switch (authorizationInfo.Token.UILanguage.Value)
-                                {
-                                    case Languages.de:
-                                        responseText = "Nicht genügend Ladeguthaben!";
-                                        break;
-                                }
-                            }
-
-                        }
-
-                        #endregion
-
-                        #region NOT_ALLOWED
-
-                        else if (authorizationInfo.Allowed == AllowedType.NOT_ALLOWED)
-                        {
-
-                            Counters.PostToken.IncResponses_OK();
-
-                            responseText = "Sorry, charging is not allowed!";
-
-                            if (authorizationInfo.Token?.UILanguage.HasValue == true)
-                            {
-                                switch (authorizationInfo.Token.UILanguage.Value)
-                                {
-                                    case Languages.de:
-                                        responseText = "Autorisierung abgelehnt!";
-                                        break;
-                                }
-                            }
-
-                        }
-
-                        #endregion
-
-                        #region default
-
-                        else
-                        {
-
-                            Counters.PostToken.IncResponses_Error();
-
-                            responseText = "An error occurred!";
-
-                            if (authorizationInfo.Token?.UILanguage.HasValue == true)
-                            {
-                                switch (authorizationInfo.Token.UILanguage.Value)
-                                {
-                                    case Languages.de:
-                                        responseText = "Ein Fehler ist aufgetreten!";
-                                        break;
-                                }
-                            }
-
-                        }
-
-                        #endregion
-
-                    }
-
-                    var authorizationInfo2 = new AuthorizationInfo(
-                                                 authorizationInfo.Allowed,
-                                                 authorizationInfo.Token,
-                                                 authorizationInfo.Location,
-                                                 authorizationInfo.AuthorizationReference ?? AuthorizationReference.NewRandom(),
-                                                 authorizationInfo.Info                   ?? new DisplayText(
-                                                                                                 authorizationInfo.Token?.UILanguage ?? Languages.en,
-                                                                                                 responseText
-                                                                                             ),
-                                                 authorizationInfo.RemoteParty,
-                                                 authorizationInfo.Runtime
-                                             );
+                    if (authorization.InvalidParameters is not null)
+                        return new OCPIResponse.Builder(request) {
+                                   StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
+                                   StatusMessage        = authorization.InvalidParameters,
+                                   Data                 = authorization.AuthorizationInfo.ToJSON(
+                                                              CustomAuthorizationInfoSerializer,
+                                                              CustomTokenSerializer,
+                                                              CustomLocationReferenceSerializer,
+                                                              CustomDisplayTextSerializer
+                                                          ),
+                                   HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                       HTTPStatusCode             = HTTPStatusCode.NotFound,
+                                       AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                       AccessControlAllowHeaders  = [ "Authorization" ]
+                                   }
+                               };
 
                     #endregion
 
-
-                    #region Send OnPostTokenResponse event
-
-                    var endTime = Timestamp.Now;
-                    stopwatch.Stop();
-
-                    await LogEvent(
-                              OnPostTokenResponse,
-                              loggingDelegate => loggingDelegate.Invoke(
-                                  endTime,
-                                  this,
-                                  request.HTTPRequest.EventTrackingId,
-                                  request.From?.CountryCode ?? request.CPOId?.CountryCode,
-                                  request.From?.PartyId     ?? request.CPOId?.PartyId,
-                                  request.To?.  CountryCode,
-                                  request.To?.  PartyId,
-                                  tokenId.Value,
-                                  requestedTokenType,
-                                  locationReference,
-                                  authorizationInfo2,
-                                  stopwatch.Elapsed,
-                                  request.HTTPRequest.CancellationToken
-                              )
-                          );
-
-                    #endregion
+                    var authorizationInfo2 = authorization.AuthorizationInfo;
 
 
                     return new OCPIResponse.Builder(request) {
