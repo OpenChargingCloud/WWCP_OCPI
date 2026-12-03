@@ -664,7 +664,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                                                         [NotNullWhen(true)]   out CountryCode?           CountryCode,
                                                         [NotNullWhen(true)]   out Party_Id?              PartyId,
                                                         [NotNullWhen(true)]   out Location_Id?           LocationId,
-                                                        [MaybeNullWhen(true)] out Location?              Location,
+                                                        [NotNullWhen(true)]   out Location?              Location,
                                                         [NotNullWhen(true)]   out EVSE_UId?              EVSEUId,
                                                         [MaybeNullWhen(true)] out EVSE?                  EVSE,
                                                         [NotNullWhen(false)]  out OCPIResponse.Builder?  OCPIResponseBuilder)
