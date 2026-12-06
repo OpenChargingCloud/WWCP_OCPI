@@ -2445,6 +2445,76 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
 
         #endregion
 
+        #region ParseMandatoryCDR                   (this Request, CommonAPI, MayBeGiven,                   out CDRId,      out CDR,                                                              out OCPIResponseBuilder)
+
+        /// <summary>
+        /// Parse the given HTTP request and return the CDR identification
+        /// for the given HTTP hostname and HTTP query parameter
+        /// or an HTTP error response.
+        /// </summary>
+        /// <remarks>
+        /// A charge detail record that may not be given is answered as one
+        /// that is not known: the party that asks is not told it exists.
+        /// </remarks>
+        /// <param name="Request">An OCPI request.</param>
+        /// <param name="CommonAPI">The OCPI Common API.</param>
+        /// <param name="MayBeGiven">Whether a charge detail record may be given to the party that asks.</param>
+        /// <param name="CDRId">The parsed unique CDR identification.</param>
+        /// <param name="CDR">The charge detail record.</param>
+        /// <param name="OCPIResponseBuilder">The OCPI response builder in case of errors.</param>
+        public static Boolean ParseMandatoryCDR(this OCPIRequest                                Request,
+                                                CommonAPI                                       CommonAPI,
+                                                Func<CDR, Boolean>                              MayBeGiven,
+                                                [NotNullWhen(true)]  out CDR_Id?                CDRId,
+                                                [NotNullWhen(true)]  out CDR?                   CDR,
+                                                [NotNullWhen(false)] out OCPIResponse.Builder?  OCPIResponseBuilder)
+        {
+
+            CDRId                =  default;
+            CDR                  =  default;
+            OCPIResponseBuilder  =  default;
+
+            if (!Request.HTTPRequest.TryParseURLParameter<CDR_Id>("cdrId", CDR_Id.TryParse, out var cdrId))
+            {
+
+                OCPIResponseBuilder = new OCPIResponse.Builder(Request) {
+                    StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
+                    StatusMessage        = "Invalid charge detail record identification!",
+                    HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                        HTTPStatusCode             = HTTPStatusCode.BadRequest,
+                        //AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.GET, HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.DELETE ],
+                        AccessControlAllowHeaders  = [ "Authorization" ]
+                    }
+                };
+
+                return false;
+
+            }
+
+            CDRId = cdrId;
+
+            CDR   = CommonAPI.GetCDRs(cdr => cdr.Id == cdrId && MayBeGiven(cdr)).FirstOrDefault();
+
+            if (CDR is not null)
+                return true;
+
+
+            OCPIResponseBuilder = new OCPIResponse.Builder(Request) {
+                StatusCode           = StatusCode.ClientErrors.UnknownCDR,
+                StatusMessage        = "Unknown CDR!",
+                HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                    HTTPStatusCode             = HTTPStatusCode.NotFound,
+                    //AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.GET, HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.DELETE ],
+                    AccessControlAllowHeaders  = [ "Authorization" ]
+                }
+            };
+
+            return false;
+
+        }
+
+        #endregion
+
 
         #region ParseTokenId                        (this Request, CommonAPI,                               out TokenId,                 out OCPIResponseBuilder)
 

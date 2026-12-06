@@ -2256,6 +2256,34 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         #endregion
 
 
+        #region (private) MayBeGiven(Request, CDR)
+
+        /// <summary>
+        /// Whether the given charge detail record may be given to the party
+        /// that asks for it: one of this CPO's own, of a token of the party's
+        /// own as an EMSP - or any of this CPO's own to a hub.
+        /// </summary>
+        /// <remarks>
+        /// The records of all the EMSPs are kept by this CPO side by side,
+        /// each under the party of its token: an EMSP was given those of all
+        /// the others too.
+        /// </remarks>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="CDR">A charge detail record.</param>
+        private Boolean MayBeGiven(OCPIRequest  Request,
+                                   CDR          CDR)
+
+            => CommonAPI.Parties.Any(partyData => partyData.Id.CountryCode == CDR.CountryCode &&
+                                                  partyData.Id.PartyId     == CDR.PartyId) &&
+
+               Request.RemoteParty?.Roles.Any(role => role.Role == Role.HUB ||
+                                                      (role.Role                == Role.EMSP                &&
+                                                       role.PartyId.CountryCode == CDR.CDRToken.CountryCode &&
+                                                       role.PartyId.PartyId     == CDR.CDRToken.PartyId)) == true;
+
+        #endregion
+
+
         #region (private) RegisterURLTemplates()
 
         private void RegisterURLTemplates()
@@ -3399,10 +3427,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     var filters              = request.GetDateAndPaginationFilters();
 
-                    var allCDRs              = CommonAPI.//GetCDRs(cdr => Request.AccessInfo.Value.Roles.Any(role => role.CountryCode == cdr.CountryCode &&
-                                                         //                                                          role.PartyId     == cdr.PartyId)).
-                                                         GetCDRs(cdr => CommonAPI.Parties.Any(partyData => partyData.Id.CountryCode == cdr.CountryCode &&
-                                                                                                           partyData.Id.PartyId       == cdr.PartyId)).
+                    var allCDRs              = CommonAPI.GetCDRs(cdr => MayBeGiven(request, cdr)).
                                                          ToArray();
 
                     var filteredCDRs         = allCDRs.Where(CDR => !filters.From.HasValue || CDR.LastUpdated >  filters.From.Value).
@@ -3552,8 +3577,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                     #region Check CDR
 
                     if (!request.ParseMandatoryCDR(CommonAPI,
-                                                   //Request.AccessInfo.Value.Roles.Select(role => new Tuple<CountryCode, Party_Id>(role.CountryCode, role.PartyId)),
-                                                   CommonAPI.Parties.Select(partyData => new Tuple<CountryCode, Party_Id>(partyData.Id.CountryCode, partyData.Id.PartyId)),
+                                                   record => MayBeGiven(request, record),
                                                    out var cdrId,
                                                    out var cdr,
                                                    out var ocpiResponseBuilder))
