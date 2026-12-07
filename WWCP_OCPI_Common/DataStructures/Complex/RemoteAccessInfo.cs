@@ -86,9 +86,19 @@ namespace cloud.charging.open.protocols.OCPI
         public UInt16?                                                    MaxNumberOfPooledClients      { get; }
 
         /// <summary>
-        /// The remote TLS certificate validator.
+        /// The remote TLS certificate validator: <see cref="RefuseAllRemoteCertificates"/> where none was given, which
+        /// gives way to the one of the API - see <see cref="CommonHTTPAPI.RemoteCertificateValidatorFor"/>.
         /// </summary>
         public RemoteTLSServerCertificateValidationHandler<IHTTPClient>?  RemoteCertificateValidator    { get; private set; }
+
+        /// <summary>
+        /// The remote TLS certificate validator of remote access information given none: it refuses every certificate,
+        /// unless the API it is used by has one for every remote party - see <see cref="CommonHTTPAPI.RemoteCertificateValidator"/>.
+        /// </summary>
+        public static RemoteTLSServerCertificateValidationHandler<IHTTPClient> RefuseAllRemoteCertificates { get; }
+
+            = (sender, certificate, certificateChain, tlsClient, policyErrors)
+                  => TLSValidationResult.Failed($"The default behavior for {nameof(RemoteParty)} is to reject all remote TLS server certificates!");
 
         /// <summary>
         /// A delegate to select a TLS client certificate.
@@ -256,13 +266,7 @@ namespace cloud.charging.open.protocols.OCPI
             this.TOTPConfig                  = TOTPConfig;
 
             this.PreferIPv4                  = PreferIPv4;
-            this.RemoteCertificateValidator  = RemoteCertificateValidator ?? ((sender,
-                                                                               certificate,
-                                                                               certificateChain,
-                                                                               tlsClient,
-                                                                               policyErrors) => {
-                                                                                    return TLSValidationResult.Failed($"The default behavior for {nameof(RemoteParty)} is to reject all remote TLS server certificates!");
-                                                                               });
+            this.RemoteCertificateValidator  = RemoteCertificateValidator ?? RefuseAllRemoteCertificates;
             this.LocalCertificateSelector    = LocalCertificateSelector;
             this.ClientCertificates          = ClientCertificates         ?? [];
             this.ClientCertificateContext    = ClientCertificateContext;

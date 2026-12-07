@@ -371,7 +371,8 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                    RemoteParty.RemoteAccessInfos.First().ConnectionType,
                    null,  // DefaultRequestBuilder
 
-                   RemoteParty.RemoteAccessInfos.First().RemoteCertificateValidator,
+                   // Its own, or the API's for every party given none: see CommonHTTPAPI.RemoteCertificateValidator.
+                   CommonAPI.BaseAPI.RemoteCertificateValidatorFor(RemoteParty.RemoteAccessInfos.First().RemoteCertificateValidator),
                    RemoteParty.RemoteAccessInfos.First().LocalCertificateSelector,
                    RemoteParty.RemoteAccessInfos.First().ClientCertificates,
                    RemoteParty.RemoteAccessInfos.First().ClientCertificateContext,

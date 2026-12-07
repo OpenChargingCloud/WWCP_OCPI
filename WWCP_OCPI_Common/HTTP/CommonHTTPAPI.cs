@@ -271,6 +271,14 @@ namespace cloud.charging.open.protocols.OCPI
         public org.GraphDefined.Vanaheimr.Hermod.SSH.NetworkAcl?  RemoteNetworkAcl  { get; set; }
 
         /// <summary>
+        /// How the OCPI clients of this API judge the TLS certificate of a remote party that was given no validator
+        /// of its own, or null to refuse every certificate of such a party, as remote access information does by
+        /// itself - see <see cref="RemoteAccessInfo.RefuseAllRemoteCertificates"/>. Read when a client is made: a
+        /// change reaches the clients made after it.
+        /// </summary>
+        public RemoteTLSServerCertificateValidationHandler<IHTTPClient>?  RemoteCertificateValidator  { get; set; }
+
+        /// <summary>
         /// Allow anonymous access to tariffs as Open Data.
         /// </summary>
         public Boolean                  TariffsAsOpenData          { get; }
@@ -869,6 +877,22 @@ namespace cloud.charging.open.protocols.OCPI
         /// </summary>
         public IEnumerable<RemoteParty> RemoteParties
             => remoteParties.Values;
+
+        #endregion
+
+        #region RemoteCertificateValidatorFor(Given)
+
+        /// <summary>
+        /// How a client of this API judges the TLS certificate of a remote party with the given validator: by that
+        /// validator, where it was given one of its own; by <see cref="RemoteCertificateValidator"/> where it was given
+        /// none - null, or <see cref="RemoteAccessInfo.RefuseAllRemoteCertificates"/> - and this API has one.
+        /// </summary>
+        /// <param name="Given">The validator of the remote party's access information.</param>
+        public RemoteTLSServerCertificateValidationHandler<IHTTPClient>? RemoteCertificateValidatorFor(RemoteTLSServerCertificateValidationHandler<IHTTPClient>? Given)
+
+            => Given is null || ReferenceEquals(Given, RemoteAccessInfo.RefuseAllRemoteCertificates)
+                   ? RemoteCertificateValidator ?? Given
+                   : Given;
 
         #endregion
 
