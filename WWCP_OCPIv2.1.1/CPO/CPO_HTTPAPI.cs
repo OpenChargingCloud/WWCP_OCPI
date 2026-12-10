@@ -18,6 +18,8 @@
 #region Usings
 
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 
 using Newtonsoft.Json.Linq;
 
@@ -1878,6 +1880,122 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
         #endregion
 
 
+        #region (private) MayBeGiven(Request, AuthId)
+
+        /// <summary>
+        /// A contract identification in the form of an eMAID: its country
+        /// code and provider identification name the EMSP whose contract it is.
+        /// </summary>
+        private static readonly Regex eMAIDPattern = new (@"^([A-Z]{2})[-*]?([A-Z0-9]{3})[-*]?C[A-Z0-9]{8}(?:[-*]?[A-Z0-9])?$",
+                                                          RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Whether a charge detail record or a session of the given auth_id may
+        /// be given to the EMSP that asks for it.
+        /// </summary>
+        /// <remarks>
+        /// OCPI 2.1.1 names no party of the token of a charge detail record or
+        /// a session, only its auth_id; this CPO keeps those of all the EMSPs
+        /// side by side, and each EMSP was given those of all the others too.
+        /// An auth_id in the form of an eMAID names its EMSP by its prefix,
+        /// which the EMSP cannot choose for a record of this CPO. Any other
+        /// auth_id is the EMSP's that sent this CPO a token with it - and no
+        /// EMSP's where none or more than one did. What cannot be told to be
+        /// an EMSP's is given to none.
+        /// </remarks>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="AuthId">The auth_id of a charge detail record or a session.</param>
+        private Boolean MayBeGiven(OCPIRequest  Request,
+                                   Auth_Id      AuthId)
+        {
+
+            if (Request.LocalAccessInfo is not { } caller ||
+                caller.Role != Role.EMSP)
+            {
+                return false;
+            }
+
+            var eMAID = eMAIDPattern.Match(AuthId.ToString());
+
+            if (eMAID.Success)
+                return String.Equals(eMAID.Groups[1].Value, caller.CountryCode.ToString(), StringComparison.OrdinalIgnoreCase) &&
+                       String.Equals(eMAID.Groups[2].Value, caller.PartyId.    ToString(), StringComparison.OrdinalIgnoreCase);
+
+            var owners = CommonAPI.GetTokenStatus(tokenStatus => tokenStatus.Token.AuthId == AuthId).
+                                   Select(tokenStatus => (tokenStatus.Token.CountryCode, tokenStatus.Token.PartyId)).
+                                   Distinct().
+                                   ToArray();
+
+            return owners.Length              == 1                  &&
+                   owners[0].CountryCode      == caller.CountryCode &&
+                   owners[0].PartyId          == caller.PartyId;
+
+        }
+
+        #endregion
+
+        #region (private) IsTheCallersParty(Request, CountryCode, PartyId, out OCPIResponseBuilder)
+
+        /// <summary>
+        /// Whether the party a token URL names is the party that asks: an EMSP
+        /// reads and writes the tokens of its own party alone.
+        /// </summary>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="CountryCode">The country code of the URL.</param>
+        /// <param name="PartyId">The party identification of the URL.</param>
+        /// <param name="OCPIResponseBuilder">The answer where it is another party.</param>
+        private static Boolean IsTheCallersParty(OCPIRequest                                     Request,
+                                                 CountryCode?                                    CountryCode,
+                                                 Party_Id?                                       PartyId,
+                                                 [NotNullWhen(false)] out OCPIResponse.Builder?  OCPIResponseBuilder)
+        {
+
+            OCPIResponseBuilder = null;
+
+            if (Request.LocalAccessInfo is { } caller &&
+                caller.CountryCode == CountryCode     &&
+                caller.PartyId     == PartyId)
+            {
+                return true;
+            }
+
+            OCPIResponseBuilder = new OCPIResponse.Builder(Request) {
+                                      StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                      StatusMessage        = "The tokens of another party!",
+                                      HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                                          HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                          AccessControlAllowHeaders  = [ "Authorization" ]
+                                      }
+                                  };
+
+            return false;
+
+        }
+
+        #endregion
+
+        #region (private) Unknown(Request, What)
+
+        /// <summary>
+        /// The answer to a charge detail record or a session that may not be
+        /// given: the same as to one that is not known, so that the party that
+        /// asks is not told it exists.
+        /// </summary>
+        private static OCPIResponse.Builder Unknown(OCPIRequest  Request,
+                                                    String       What)
+
+            => new (Request) {
+                   StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
+                   StatusMessage        = $"Unknown {What} identification!",
+                   HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                       HTTPStatusCode             = HTTPStatusCode.NotFound,
+                       AccessControlAllowHeaders  = [ "Authorization" ]
+                   }
+               };
+
+        #endregion
+
+
         #region (private) RegisterURLTemplates()
 
         private void RegisterURLTemplates()
@@ -2715,9 +2833,10 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
 
                     var filters              = request.GetDateAndPaginationFilters();
 
-                    var allSessions          = CommonAPI.GetSessions(CommonAPI.OurCountryCode,  //Request.AccessInfo.Value.CountryCode,
-                                                                     CommonAPI.OurPartyId       //Request.AccessInfo.Value.PartyId
-                                                                    ).ToArray();
+                    var allSessions          = CommonAPI.GetSessions(CommonAPI.OurCountryCode,
+                                                                     CommonAPI.OurPartyId).
+                                                         Where(session => MayBeGiven(request, session.AuthId)).
+                                                         ToArray();
 
                     var filteredSessions     = allSessions.Where(session => !filters.From.HasValue || session.LastUpdated >  filters.From.Value).
                                                            Where(session => !filters.To.  HasValue || session.LastUpdated <= filters.To.  Value).
@@ -2871,14 +2990,17 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     #region Check session
 
                     if (!request.ParseMandatorySession(CommonAPI,
-                                                       CommonAPI.OurCountryCode,  //Request.AccessInfo.Value.CountryCode,
-                                                       CommonAPI.OurPartyId,      //Request.AccessInfo.Value.PartyId,
+                                                       CommonAPI.OurCountryCode,
+                                                       CommonAPI.OurPartyId,
                                                        out var sessionId,
                                                        out var session,
                                                        out var ocpiResponseBuilder))
                     {
                         return Task.FromResult(ocpiResponseBuilder);
                     }
+
+                    if (!MayBeGiven(request, session.AuthId))
+                        return Task.FromResult(Unknown(request, "session"));
 
                     #endregion
 
@@ -3027,9 +3149,10 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
 
                     var filters                  = request.GetDateAndPaginationFilters();
 
-                    var allCDRs                  = CommonAPI.GetCDRs(CommonAPI.OurCountryCode,  //Request.AccessInfo.Value.CountryCode,
-                                                                     CommonAPI.OurPartyId       //Request.AccessInfo.Value.PartyId
-                                                                    ).ToArray();
+                    var allCDRs                  = CommonAPI.GetCDRs(CommonAPI.OurCountryCode,
+                                                                     CommonAPI.OurPartyId).
+                                                             Where(cdr => MayBeGiven(request, cdr.AuthId)).
+                                                             ToArray();
 
                     var filteredCDRs             = allCDRs.Where(CDR => !filters.From.HasValue || CDR.LastUpdated >  filters.From.Value).
                                                            Where(CDR => !filters.To.  HasValue || CDR.LastUpdated <= filters.To.  Value).
@@ -3189,14 +3312,17 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     #region Check Charge Detail Record
 
                     if (!request.ParseMandatoryCDR(CommonAPI,
-                                                   CommonAPI.OurCountryCode,  //Request.AccessInfo.Value.CountryCode,
-                                                   CommonAPI.OurPartyId,      //Request.AccessInfo.Value.PartyId,
+                                                   CommonAPI.OurCountryCode,
+                                                   CommonAPI.OurPartyId,
                                                    out var cdrId,
                                                    out var cdr,
                                                    out var ocpiResponseBuilder))
                     {
                         return Task.FromResult(ocpiResponseBuilder);
                     }
+
+                    if (!MayBeGiven(request, cdr.AuthId))
+                        return Task.FromResult(Unknown(request, "charge detail record"));
 
                     #endregion
 
@@ -3322,14 +3448,16 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                         return Task.FromResult(ocpiResponseBuilder);
                     }
 
+                    if (!IsTheCallersParty(request, countryCode, partyId, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
                     #endregion
 
 
                     var filters              = request.GetDateAndPaginationFilters();
 
-                    var allTokens            = CommonAPI.GetTokenStatus(CommonAPI.OurCountryCode,  //countryCode.Value,
-                                                                   CommonAPI.OurPartyId       //partyId.    Value
-                                                                  ).
+                    var allTokens            = CommonAPI.GetTokenStatus(countryCode.Value,
+                                                                   partyId.    Value).
                                                          ToArray();
 
                     var filteredTokens       = allTokens.Select(tokenStatus => tokenStatus.Token).
@@ -3440,6 +3568,9 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                         return ocpiResponseBuilder;
                     }
 
+                    if (!IsTheCallersParty(request, countryCode, partyId, out var notTheCallersParty))
+                        return notTheCallersParty;
+
                     #endregion
 
 
@@ -3533,6 +3664,9 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                         return Task.FromResult(ocpiResponseBuilder);
                     }
 
+                    if (!IsTheCallersParty(request, countryCode, partyId, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
                     #endregion
 
 
@@ -3603,6 +3737,9 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     {
                         return ocpiResponseBuilder;
                     }
+
+                    if (!IsTheCallersParty(request, countryCode, partyId, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -3726,6 +3863,9 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                         return ocpiResponseBuilder;
                     }
 
+                    if (!IsTheCallersParty(request, countryCode, partyId, out var notTheCallersParty))
+                        return notTheCallersParty;
+
                     #endregion
 
                     #region Try to parse the JSON patch
@@ -3822,6 +3962,9 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     {
                         return ocpiResponseBuilder;
                     }
+
+                    if (!IsTheCallersParty(request, countryCode, partyId, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 

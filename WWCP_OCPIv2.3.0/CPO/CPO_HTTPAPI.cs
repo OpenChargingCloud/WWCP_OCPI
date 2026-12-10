@@ -2745,6 +2745,32 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
 
         #endregion
 
+        #region (private) MayBeGiven(Request, Session)
+
+        /// <summary>
+        /// Whether the given session may be given to the party that asks for
+        /// it: one of this CPO's own, of a token of the party's own as an
+        /// EMSP - or any of this CPO's own to a hub.
+        /// </summary>
+        /// <remarks>
+        /// The sessions of all the EMSPs are kept by this CPO side by side: an
+        /// EMSP was given those of all the others too.
+        /// </remarks>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="Session">A session.</param>
+        private Boolean MayBeGiven(OCPIRequest  Request,
+                                   Session      Session)
+
+            => CommonAPI.Parties.Any(partyData => partyData.Id.CountryCode == Session.CountryCode &&
+                                                  partyData.Id.PartyId     == Session.PartyId) &&
+
+               Request.RemoteParty?.Roles.Any(role => role.Role == Role.HUB ||
+                                                      (role.Role                == Role.EMSP                    &&
+                                                       role.PartyId.CountryCode == Session.CDRToken.CountryCode &&
+                                                       role.PartyId.PartyId     == Session.CDRToken.PartyId)) == true;
+
+        #endregion
+
 
         #region (private) RegisterURLTemplates()
 
@@ -3588,10 +3614,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
 
                     var filters           = request.GetDateAndPaginationFilters();
 
-                    var allSessions       = CommonAPI.//GetSessions(session => Request.AccessInfo.Value.Roles.Any(role => role.CountryCode == session.CountryCode &&
-                                                      //                                                                  role.PartyId     == session.PartyId)).
-                                                      GetSessions(session => CommonAPI.Parties.Any(partyData => partyData.Id.CountryCode == session.CountryCode &&
-                                                                                                                partyData.Id.PartyId       == session.PartyId)).
+                    var allSessions       = CommonAPI.GetSessions(session => MayBeGiven(request, session)).
                                                       ToArray();
 
                     var filteredSessions  = allSessions.Where(session => !filters.From.HasValue || session.LastUpdated >  filters.From.Value).
@@ -3728,8 +3751,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                     #region Check session
 
                     if (!request.ParseMandatorySession(CommonAPI,
-                                                       //Request.AccessInfo.Value.Roles.Select(role => new Tuple<CountryCode, Party_Id>(role.CountryCode, role.PartyId)),
-                                                       CommonAPI.Parties.Select(partyData => new Tuple<CountryCode, Party_Id>(partyData.Id.CountryCode, partyData.Id.PartyId)),
+                                                       record => MayBeGiven(request, record),
                                                        out var sessionId,
                                                        out var session,
                                                        out var ocpiResponseBuilder))
