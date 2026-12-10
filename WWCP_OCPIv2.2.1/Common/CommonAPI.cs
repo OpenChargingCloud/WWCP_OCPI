@@ -777,6 +777,75 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         #endregion
 
 
+        #region ParseMandatorySession               (this Request, CommonAPI, MayBeGiven,                   out SessionId,  out Session,                                                          out OCPIResponseBuilder)
+
+        /// <summary>
+        /// Parse the given HTTP request and return the session identification
+        /// for the given HTTP hostname and HTTP query parameter
+        /// or an HTTP error response.
+        /// </summary>
+        /// <remarks>
+        /// A session that may not be given is answered as one that is not
+        /// known: the party that asks is not told it exists.
+        /// </remarks>
+        /// <param name="Request">An OCPI request.</param>
+        /// <param name="CommonAPI">The OCPI Common API.</param>
+        /// <param name="MayBeGiven">Whether a session may be given to the party that asks.</param>
+        /// <param name="SessionId">The parsed unique session identification.</param>
+        /// <param name="Session">The session.</param>
+        /// <param name="OCPIResponseBuilder">The OCPI response builder in case of errors.</param>
+        public static Boolean ParseMandatorySession(this OCPIRequest                                Request,
+                                                    CommonAPI                                       CommonAPI,
+                                                    Func<Session, Boolean>                          MayBeGiven,
+                                                    [NotNullWhen(true)]  out Session_Id?            SessionId,
+                                                    [NotNullWhen(true)]  out Session?               Session,
+                                                    [NotNullWhen(false)] out OCPIResponse.Builder?  OCPIResponseBuilder)
+        {
+
+            SessionId            =  default;
+            Session              =  default;
+            OCPIResponseBuilder  =  default;
+
+            if (!Request.HTTPRequest.TryParseURLParameter<Session_Id>("sessionId", Session_Id.TryParse, out var sessionId))
+            {
+
+                OCPIResponseBuilder = new OCPIResponse.Builder(Request) {
+                    StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
+                    StatusMessage        = "Invalid session identification!",
+                    HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                        HTTPStatusCode             = HTTPStatusCode.BadRequest,
+                        AccessControlAllowHeaders  = [ "Authorization" ]
+                    }
+                };
+
+                return false;
+
+            }
+
+            SessionId = sessionId;
+
+            Session   = CommonAPI.GetSessions(session => session.Id == sessionId && MayBeGiven(session)).FirstOrDefault();
+
+            if (Session is not null)
+                return true;
+
+
+            OCPIResponseBuilder = new OCPIResponse.Builder(Request) {
+                StatusCode           = StatusCode.ClientErrors.UnknownSession,
+                StatusMessage        = "Unknown session!",
+                HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                    HTTPStatusCode             = HTTPStatusCode.NotFound,
+                    AccessControlAllowHeaders  = [ "Authorization" ]
+                }
+            };
+
+            return false;
+
+        }
+
+        #endregion
+
+
         #region ParseMandatoryCDR                   (this Request, CommonAPI, CountryCodesWithPartyIds,     out CDRId,      out CDR,                                                              out OCPIResponseBuilder)
 
         /// <summary>

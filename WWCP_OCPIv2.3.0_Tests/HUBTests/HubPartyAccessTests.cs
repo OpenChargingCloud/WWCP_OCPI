@@ -1,0 +1,618 @@
+﻿/*
+ * Copyright (c) 2015-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * This file is part of WWCP OCPI <https://github.com/OpenChargingCloud/WWCP_OCPI>
+ *
+ * Licensed under the Affero GPL license, Version 3.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.gnu.org/licenses/agpl.html
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#region Usings
+
+using System.Net.Sockets;
+using System.Text;
+
+using Newtonsoft.Json.Linq;
+
+using NUnit.Framework;
+
+using org.GraphDefined.Vanaheimr.Aegir;
+using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.Hermod;
+using org.GraphDefined.Vanaheimr.Hermod.HTTP;
+
+using cloud.charging.open.protocols.OCPI;
+
+#endregion
+
+namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.HUBTests
+{
+
+    /// <summary>
+    /// A hub with two CPOs and two EMSPs: each of them is given, and may
+    /// change or delete, only what is its own - an EMSP the sessions and
+    /// charge detail records of its own tokens, a CPO what it filed under
+    /// its own party, an EMSP the tokens of its own party.
+    /// </summary>
+    [TestFixture]
+    public class HubPartyAccessTests
+    {
+
+        #region Data
+
+        private static readonly Party_Idv3   hubId        = Party_Idv3.From(CountryCode.Parse("DE"), Party_Id.Parse("GDH"));
+        private static readonly Party_Idv3   cpo1Id       = Party_Idv3.From(CountryCode.Parse("DE"), Party_Id.Parse("CP1"));
+        private static readonly Party_Idv3   cpo2Id       = Party_Idv3.From(CountryCode.Parse("DE"), Party_Id.Parse("CP2"));
+        private static readonly Party_Idv3   emsp1Id      = Party_Idv3.From(CountryCode.Parse("DE"), Party_Id.Parse("EM1"));
+        private static readonly Party_Idv3   emsp2Id      = Party_Idv3.From(CountryCode.Parse("DE"), Party_Id.Parse("EM2"));
+
+        private static readonly AccessToken  cpo1Token    = AccessToken.Parse("the-token-of-cpo-1");
+        private static readonly AccessToken  cpo2Token    = AccessToken.Parse("the-token-of-cpo-2");
+        private static readonly AccessToken  emsp1Token   = AccessToken.Parse("the-token-of-emsp-1");
+        private static readonly AccessToken  emsp2Token   = AccessToken.Parse("the-token-of-emsp-2");
+
+        private String       directory  = default!;
+        private CommonAPI    api        = default!;
+        private HUB_HTTPAPI  hubAPI     = default!;
+        private HTTPServer?  server;
+        private IPPort       port;
+        private String       hubURL     = default!;
+
+        #endregion
+
+        #region SetUp / TearDown
+
+        [SetUp]
+        public async Task SetUp()
+        {
+
+            directory  = Path.Combine(Path.GetTempPath(), $"WWCP_OCPI_Tests-{Guid.NewGuid():N}");
+
+            Directory.CreateDirectory(directory);
+
+            for (var attempt = 1; ; attempt++)
+            {
+
+                port    = FreePort();
+                server  = new HTTPServer(IPAddress: IPv4Address.Localhost, TCPPort: port);
+                api     = ACommonAPI(server, port);
+
+                try
+                {
+                    await server.Start();
+                    break;
+                }
+                catch (SocketException) when (attempt < 5)
+                { }
+
+            }
+
+            hubAPI  = new HUB_HTTPAPI(api,
+                                      DisableLogging:  true,
+                                      LoggingPath:     directory);
+
+            hubURL  = $"http://127.0.0.1:{port}{hubAPI.URLPathPrefix}".TrimEnd('/');
+
+            await AddRemoteParty(cpo1Id,  Role.CPO,  cpo1Token);
+            await AddRemoteParty(cpo2Id,  Role.CPO,  cpo2Token);
+            await AddRemoteParty(emsp1Id, Role.EMSP, emsp1Token);
+            await AddRemoteParty(emsp2Id, Role.EMSP, emsp2Token);
+
+            // One of each kind under the hub's own party, too: what a path
+            // naming the hub reached.
+            foreach (var cdr in new[] {
+                                    ACDR("CDR0", hubId,  emsp1Id),
+                                    ACDR("CDR1", cpo1Id, emsp1Id),
+                                    ACDR("CDR2", cpo1Id, emsp2Id),
+                                    ACDR("CDR3", cpo2Id, emsp1Id)
+                                })
+            {
+                var added = await api.AddCDR(cdr);
+                Assert.That(added.IsSuccess, Is.True, $"The hub did not keep {cdr.Id}: {added.ErrorResponse}");
+            }
+
+            foreach (var session in new[] {
+                                        ASession("S0", hubId,  emsp1Id),
+                                        ASession("S1", cpo1Id, emsp1Id),
+                                        ASession("S2", cpo2Id, emsp2Id)
+                                    })
+            {
+                var added = await api.AddOrUpdateSession(session);
+                Assert.That(added.IsSuccess, Is.True, $"The hub did not keep {session.Id}: {added.ErrorResponse}");
+            }
+
+
+        }
+
+        [TearDown]
+        public async Task TearDown()
+        {
+
+            await api.BaseAPI.DisposeAsync();
+
+            if (server is not null)
+                await server.DisposeAsync();
+
+            try
+            {
+                Directory.Delete(directory, true);
+            }
+            catch (IOException)
+            { }
+            catch (UnauthorizedAccessException)
+            { }
+
+        }
+
+        #endregion
+
+
+        #region EachEMSPGetsTheCDRsOfItsOwnTokens()
+
+        [Test]
+        public async Task EachEMSPGetsTheCDRsOfItsOwnTokens()
+        {
+
+            var ofEMSP1 = await Send(HttpMethod.Get, $"{hubURL}/cdrs", emsp1Token);
+            var ofEMSP2 = await Send(HttpMethod.Get, $"{hubURL}/cdrs", emsp2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(ofEMSP1.StatusCode, Is.EqualTo(1000), ofEMSP1.Text);
+                Assert.That(ofEMSP2.StatusCode, Is.EqualTo(1000), ofEMSP2.Text);
+                Assert.That(ofEMSP1.Ids, Is.EquivalentTo(new[] { "CDR0", "CDR1", "CDR3" }), "EMSP #1 is not given the CDRs of its own tokens alone.");
+                Assert.That(ofEMSP2.Ids, Is.EquivalentTo(new[] { "CDR2" }),                 "EMSP #2 is not given the CDRs of its own tokens alone.");
+            });
+
+        }
+
+        #endregion
+
+        #region AnEMSPGetsNoCDROfAnotherEMSPsToken()
+
+        [Test]
+        public async Task AnEMSPGetsNoCDROfAnotherEMSPsToken()
+        {
+
+            var own    = await Send(HttpMethod.Get, $"{hubURL}/cdrs/CDR1", emsp1Token);
+            var other  = await Send(HttpMethod.Get, $"{hubURL}/cdrs/CDR2", emsp1Token);
+            var hubs   = await Send(HttpMethod.Get, $"{hubURL}/cdrs/CDR0", emsp2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(own.StatusCode, Is.EqualTo(1000),                       own.Text);
+                Assert.That(own.Ids,        Is.EquivalentTo(new[] { "CDR1" }),      "EMSP #1 is not given the CDR of its own token.");
+                Assert.That(IsRefused(other), Is.True,                              $"EMSP #1 is given the CDR of EMSP #2's token: {other.Text}");
+                Assert.That(IsRefused(hubs),  Is.True,                              $"EMSP #2 is given the CDR of EMSP #1's token: {hubs.Text}");
+            });
+
+        }
+
+        #endregion
+
+        #region EachEMSPGetsTheSessionsOfItsOwnTokens()
+
+        [Test]
+        public async Task EachEMSPGetsTheSessionsOfItsOwnTokens()
+        {
+
+            var ofEMSP1  = await Send(HttpMethod.Get, $"{hubURL}/sessions",    emsp1Token);
+            var ofEMSP2  = await Send(HttpMethod.Get, $"{hubURL}/sessions",    emsp2Token);
+            var other    = await Send(HttpMethod.Get, $"{hubURL}/sessions/S2", emsp1Token);
+            var hubs     = await Send(HttpMethod.Get, $"{hubURL}/sessions/S0", emsp2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(ofEMSP1.StatusCode, Is.EqualTo(1000), ofEMSP1.Text);
+                Assert.That(ofEMSP2.StatusCode, Is.EqualTo(1000), ofEMSP2.Text);
+                Assert.That(ofEMSP1.Ids, Is.EquivalentTo(new[] { "S0", "S1" }), "EMSP #1 is not given the sessions of its own tokens alone.");
+                Assert.That(ofEMSP2.Ids, Is.EquivalentTo(new[] { "S2" }),       "EMSP #2 is not given the sessions of its own tokens alone.");
+                Assert.That(IsRefused(other), Is.True, $"EMSP #1 is given the session of EMSP #2's token: {other.Text}");
+                Assert.That(IsRefused(hubs),  Is.True, $"EMSP #2 is given the session of EMSP #1's token: {hubs.Text}");
+            });
+
+        }
+
+        #endregion
+
+
+        #region ACPOGetsTheCDRsOfItsOwnPartyAlone()
+
+        [Test]
+        public async Task ACPOGetsTheCDRsOfItsOwnPartyAlone()
+        {
+
+            var own        = await Send(HttpMethod.Get, $"{hubURL}/receiver/cdrs/DE/CP1", cpo1Token);
+            var withoutAny = await Send(HttpMethod.Get, $"{hubURL}/receiver/cdrs",        cpo1Token);
+            var other      = await Send(HttpMethod.Get, $"{hubURL}/receiver/cdrs/DE/CP1", cpo2Token);
+            var hubs       = await Send(HttpMethod.Get, $"{hubURL}/receiver/cdrs/DE/GDH", cpo2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(own.StatusCode,        Is.EqualTo(1000),                          own.Text);
+                Assert.That(own.Ids,               Is.EquivalentTo(new[] { "CDR1", "CDR2" }), "CPO #1 is not given the CDRs of its own party alone.");
+                Assert.That(withoutAny.StatusCode, Is.EqualTo(1000),                          withoutAny.Text);
+                Assert.That(withoutAny.Ids,        Is.EquivalentTo(new[] { "CDR1", "CDR2" }), "CPO #1 is not given the CDRs of its own party alone.");
+                Assert.That(IsRefused(other),      Is.True,                                   $"CPO #2 is given the CDRs of CPO #1: {other.Text}");
+                Assert.That(IsRefused(hubs),       Is.True,                                   $"CPO #2 is given CDRs of the hub's party: {hubs.Text}");
+            });
+
+        }
+
+        #endregion
+
+        #region ACPODeletesNoCDROfAnotherParty()
+
+        [Test]
+        public async Task ACPODeletesNoCDROfAnotherParty()
+        {
+
+            var other  = await Send(HttpMethod.Delete, $"{hubURL}/receiver/cdrs/DE/CP1",      cpo2Token);
+            var hubs   = await Send(HttpMethod.Delete, $"{hubURL}/receiver/cdrs/DE/GDH",      cpo2Token);
+            // A charge detail record is filed under the party of its token.
+            var one    = await Send(HttpMethod.Delete, $"{hubURL}/receiver/cdrs/DE/EM1/CDR1", cpo2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(IsRefused(other), Is.True, $"CPO #2 deleted the CDRs of CPO #1: {other.Text}");
+                Assert.That(IsRefused(hubs),  Is.True, $"CPO #2 deleted the CDRs of the hub's party: {hubs.Text}");
+                Assert.That(IsRefused(one),   Is.True, $"CPO #2 deleted a CDR of CPO #1: {one.Text}");
+                Assert.That(api.GetCDRs().Select(cdr => cdr.Id.ToString()),
+                            Is.EquivalentTo(new[] { "CDR0", "CDR1", "CDR2", "CDR3" }),
+                            "A CDR of another party is gone.");
+            });
+
+            var own    = await Send(HttpMethod.Delete, $"{hubURL}/receiver/cdrs/DE/CP2", cpo2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(own.StatusCode, Is.EqualTo(1000), own.Text);
+                Assert.That(api.GetCDRs().Select(cdr => cdr.Id.ToString()),
+                            Is.EquivalentTo(new[] { "CDR0", "CDR1", "CDR2" }),
+                            "CPO #2 could not delete the CDRs of its own party, or deleted others.");
+            });
+
+        }
+
+        #endregion
+
+        #region ACPOReadsNoSingleCDROfAnotherParty()
+
+        [Test]
+        public async Task ACPOReadsNoSingleCDROfAnotherParty()
+        {
+
+            // A charge detail record is filed under the party of its token:
+            // that is where it was found by its party and identification.
+            var byToken  = await Send(HttpMethod.Get, $"{hubURL}/receiver/cdrs/DE/EM1/CDR1", cpo2Token);
+            var byCPO    = await Send(HttpMethod.Get, $"{hubURL}/receiver/cdrs/DE/CP1/CDR1", cpo2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(IsRefused(byToken), Is.True, $"CPO #2 is given a CDR of CPO #1: {byToken.Text}");
+                Assert.That(IsRefused(byCPO),   Is.True, $"CPO #2 is given a CDR of CPO #1: {byCPO.Text}");
+            });
+
+        }
+
+        #endregion
+
+        #region ACPOPostsNoCDRForAnotherParty()
+
+        [Test]
+        public async Task ACPOPostsNoCDRForAnotherParty()
+        {
+
+            var forged = await Send(HttpMethod.Post,
+                                    $"{hubURL}/receiver/cdrs",
+                                    cpo2Token,
+                                    ACDR("CDR9", cpo1Id, emsp2Id).ToJSON());
+
+            Assert.Multiple(() => {
+                Assert.That(IsRefused(forged), Is.True, $"CPO #2 filed a CDR under the party of CPO #1: {forged.Text}");
+                Assert.That(api.GetCDRs().Select(cdr => cdr.Id.ToString()), Does.Not.Contain("CDR9"), "The CDR filed for another party is kept.");
+            });
+
+        }
+
+        #endregion
+
+
+        #region ACPOGetsAndDeletesNoSessionOfAnotherParty()
+
+        [Test]
+        public async Task ACPOGetsAndDeletesNoSessionOfAnotherParty()
+        {
+
+            var own      = await Send(HttpMethod.Get,    $"{hubURL}/receiver/sessions/DE/CP1",    cpo1Token);
+            var hubs     = await Send(HttpMethod.Get,    $"{hubURL}/receiver/sessions/DE/GDH",    cpo1Token);
+            var one      = await Send(HttpMethod.Get,    $"{hubURL}/receiver/sessions/DE/CP1/S1", cpo2Token);
+            var deleted  = await Send(HttpMethod.Delete, $"{hubURL}/receiver/sessions/DE/GDH",    cpo1Token);
+            var deleted1 = await Send(HttpMethod.Delete, $"{hubURL}/receiver/sessions/DE/CP1/S1", cpo2Token);
+
+            Assert.Multiple(() => {
+                Assert.That(own.StatusCode,      Is.EqualTo(1000),                 own.Text);
+                Assert.That(own.Ids,             Is.EquivalentTo(new[] { "S1" }),  "CPO #1 is not given the sessions of its own party alone.");
+                Assert.That(IsRefused(hubs),     Is.True,                          $"CPO #1 is given sessions of the hub's party: {hubs.Text}");
+                Assert.That(IsRefused(one),      Is.True,                          $"CPO #2 is given a session of CPO #1: {one.Text}");
+                Assert.That(IsRefused(deleted),  Is.True,                          $"CPO #1 deleted the sessions of the hub's party: {deleted.Text}");
+                Assert.That(IsRefused(deleted1), Is.True,                          $"CPO #2 deleted a session of CPO #1: {deleted1.Text}");
+                Assert.That(api.GetSessions().Select(session => session.Id.ToString()),
+                            Is.EquivalentTo(new[] { "S0", "S1", "S2" }),
+                            "A session of another party is gone.");
+            });
+
+        }
+
+        #endregion
+
+        #region AnEMSPGetsAndDeletesNoTokensOfAnotherParty()
+
+        [Test]
+        public async Task AnEMSPGetsAndDeletesNoTokensOfAnotherParty()
+        {
+
+            var hubs     = await Send(HttpMethod.Get,    $"{hubURL}/receiver/tokens/DE/GDH", emsp1Token);
+            var other    = await Send(HttpMethod.Get,    $"{hubURL}/receiver/tokens/DE/EM2", emsp1Token);
+            var deleted  = await Send(HttpMethod.Delete, $"{hubURL}/receiver/tokens/DE/GDH", emsp1Token);
+            var own      = await Send(HttpMethod.Get,    $"{hubURL}/receiver/tokens/DE/EM1", emsp1Token);
+
+            Assert.Multiple(() => {
+                Assert.That(IsRefused(hubs),    Is.True,          $"EMSP #1 is given the tokens of the hub's party: {hubs.Text}");
+                Assert.That(IsRefused(other),   Is.True,          $"EMSP #1 is given the tokens of EMSP #2: {other.Text}");
+                Assert.That(IsRefused(deleted), Is.True,          $"EMSP #1 deleted the tokens of the hub's party: {deleted.Text}");
+                Assert.That(own.StatusCode,     Is.EqualTo(1000), $"EMSP #1 is not given the tokens of its own party: {own.Text}");
+            });
+
+        }
+
+        #endregion
+
+        #region ACPOChangesNoLocationOrTariffOfAnotherParty()
+
+        [Test]
+        public async Task ACPOChangesNoLocationOrTariffOfAnotherParty()
+        {
+
+            var locations  = await Send(HttpMethod.Get,    $"{hubURL}/receiver/locations/DE/GDH",      cpo1Token);
+            var location   = await Send(HttpMethod.Delete, $"{hubURL}/receiver/locations/DE/CP2/LOC1", cpo1Token);
+            var tariffs    = await Send(HttpMethod.Delete, $"{hubURL}/receiver/tariffs/DE/GDH",        cpo1Token);
+            var tariff     = await Send(HttpMethod.Get,    $"{hubURL}/receiver/tariffs/DE/CP2/T1",     cpo1Token);
+
+            Assert.Multiple(() => {
+                Assert.That(Status(locations), Is.EqualTo(403), $"CPO #1 is not refused the locations of the hub's party: {locations.Text}");
+                Assert.That(Status(location),  Is.EqualTo(403), $"CPO #1 is not refused a location of CPO #2: {location.Text}");
+                Assert.That(Status(tariffs),   Is.EqualTo(403), $"CPO #1 is not refused the tariffs of the hub's party: {tariffs.Text}");
+                Assert.That(Status(tariff),    Is.EqualTo(403), $"CPO #1 is not refused a tariff of CPO #2: {tariff.Text}");
+            });
+
+        }
+
+        #endregion
+
+
+        #region (private) AddRemoteParty(PartyId, Role, Token)
+
+        private async Task AddRemoteParty(Party_Idv3   PartyId,
+                                          Role         Role,
+                                          AccessToken  Token)
+        {
+
+            var added = await api.AddRemoteParty(RemoteParty_Id.Parse($"{PartyId.CountryCode}-{PartyId.PartyId}_{Role}"),
+                                                 [
+                                                     new CredentialsRole(
+                                                         PartyId.CountryCode,
+                                                         PartyId.PartyId,
+                                                         Role,
+                                                         new BusinessDetails($"{Role} {PartyId}")
+                                                     )
+                                                 ],
+                                                 Token,
+                                                 LocalAccessTokenBase64Encoding: false);
+
+            Assert.That(added.IsSuccess, Is.True, $"{PartyId} could not be added: {added.ErrorResponse}");
+
+        }
+
+        #endregion
+
+        #region (private) ACDR(Id, PartyId, EMSPId) / ASession(Id, PartyId, EMSPId)
+
+        /// <summary>
+        /// A charge detail record filed under the given party, of a token of
+        /// the given EMSP.
+        /// </summary>
+        private static CDR ACDR(String Id, Party_Idv3 PartyId, Party_Idv3 EMSPId)
+
+            => new (
+                   PartyId.CountryCode,
+                   PartyId.PartyId,
+                   CDR_Id.Parse(Id),
+                   new DateTimeOffset(2026, 10, 1,  8, 0, 0, TimeSpan.Zero),
+                   new DateTimeOffset(2026, 10, 1,  9, 0, 0, TimeSpan.Zero),
+                   AToken(Id, EMSPId),
+                   AuthMethod.WHITELIST,
+                   new CDRLocation(
+                       Location_Id.     Parse("LOC0001"),
+                       "Biberweg 18",
+                       "Jena",
+                       Country.Germany,
+                       GeoCoordinate.   Parse(50.9, 11.6),
+                       EVSE_UId.        Parse($"DE*{PartyId.PartyId}*E*LOC0001*1"),
+                       EVSE_Id.         Parse($"DE*{PartyId.PartyId}*E*LOC0001*1"),
+                       Connector_Id.    Parse("1"),
+                       ConnectorType.   IEC_62196_T2,
+                       ConnectorFormats.SOCKET,
+                       PowerTypes.      AC_3_PHASE
+                   ),
+                   Currency.EUR,
+                   [
+                       ChargingPeriod.Create(
+                           new DateTimeOffset(2026, 10, 1,  8, 0, 0, TimeSpan.Zero),
+                           [ CDRDimension.Create(CDRDimensionType.ENERGY, 10M) ]
+                       )
+                   ],
+                   new Price(5.00m),
+                   WattHour.FromKWh(10M),
+                   TimeSpan.FromHours(1),
+                   LastUpdated: new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero)
+               );
+
+        /// <summary>
+        /// A session filed under the given party, of a token of the given EMSP.
+        /// </summary>
+        private static Session ASession(String Id, Party_Idv3 PartyId, Party_Idv3 EMSPId)
+
+            => new (
+                   PartyId.CountryCode,
+                   PartyId.PartyId,
+                   Session_Id.Parse(Id),
+                   new DateTimeOffset(2026, 10, 1,  8, 0, 0, TimeSpan.Zero),
+                   WattHour.FromKWh(1M),
+                   AToken(Id, EMSPId),
+                   AuthMethod.WHITELIST,
+                   Location_Id. Parse("LOC0001"),
+                   EVSE_UId.    Parse($"DE*{PartyId.PartyId}*E*LOC0001*1"),
+                   Connector_Id.Parse("1"),
+                   Currency.EUR,
+                   SessionStatusType.ACTIVE,
+                   LastUpdated: new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero)
+               );
+
+        private static CDRToken AToken(String Id, Party_Idv3 EMSPId)
+
+            => new (
+                   EMSPId.CountryCode,
+                   EMSPId.PartyId,
+                   Token_Id.   Parse($"{Id}TOKEN"),
+                   TokenType.  RFID,
+                   Contract_Id.Parse($"{EMSPId.CountryCode}-{EMSPId.PartyId}-C12345678-X")
+               );
+
+        #endregion
+
+        #region (private) IsRefused(Answer) / Status(Answer)
+
+        /// <summary>
+        /// Whether a request was refused: no success, and nothing given.
+        /// </summary>
+        private static Boolean IsRefused(Answer Answer)
+
+            => Answer.StatusCode != 1000 &&
+               Answer.Ids.Count  == 0;
+
+        private static Int32 Status(Answer Answer)
+            => Answer.Status;
+
+        #endregion
+
+        #region (private) Send(Method, URL, Token, Body = null)
+
+        /// <summary>
+        /// A request with the given access token - and what it was answered.
+        /// </summary>
+        private static async Task<Answer> Send(HttpMethod   Method,
+                                               String       URL,
+                                               AccessToken  Token,
+                                               JObject?     Body   = null)
+        {
+
+            using var http     = new HttpClient();
+            using var request  = new HttpRequestMessage(Method, URL);
+
+            request.Headers.TryAddWithoutValidation("Authorization", $"Token {Token}");
+
+            if (Body is not null)
+                request.Content = new StringContent(Body.ToString(), Encoding.UTF8, "application/json");
+
+            using var response = await http.SendAsync(request);
+
+            var text = await response.Content.ReadAsStringAsync();
+            var json = text.StartsWith('{') ? JObject.Parse(text) : null;
+
+            var data = json?["data"];
+            var ids  = data is JArray array
+                           ? array.Select(item => item.Value<String>("id") ?? item.Value<String>("uid") ?? "").ToList()
+                           : data is JObject single
+                                 ? [ single.Value<String>("id") ?? single.Value<String>("uid") ?? "" ]
+                                 : new List<String>();
+
+            return new Answer(
+                       (Int32) response.StatusCode,
+                       json?.Value<Int32?>("status_code") ?? 0,
+                       ids,
+                       text
+                   );
+
+        }
+
+        #endregion
+
+        #region (private) FreePort() / ACommonAPI(Server, Port)
+
+        private static IPPort FreePort()
+        {
+
+            var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+
+            listener.Start();
+
+            var port = IPPort.Parse(((System.Net.IPEndPoint) listener.LocalEndpoint).Port);
+
+            listener.Stop();
+
+            return port;
+
+        }
+
+        private CommonAPI ACommonAPI(HTTPServer  Server,
+                                     IPPort      Port)
+
+            => new (
+
+                   OurPartyData:        [
+                                            new PartyData(
+                                                hubId,
+                                                Role.HUB,
+                                                new BusinessDetails("GraphDefined Hub")
+                                            )
+                                        ],
+                   DefaultPartyId:      hubId,
+
+                   BaseAPI:             new CommonHTTPAPI(
+                                          HTTPAPI:          new HTTPExtAPI(
+                                                                HTTPServer: Server
+                                                            ),
+                                          OurBaseURL:       URL.Parse($"http://127.0.0.1:{Port}/ocpi"),
+                                          OurVersionsURL:   URL.Parse($"http://127.0.0.1:{Port}/ocpi/versions"),
+                                          RootPath:         HTTPPath.Parse("/ocpi"),
+                                          DisableLogging:   true,
+                                          LoggingPath:      directory
+                                      ),
+
+                   URLPathPrefix:       HTTPPath.Parse("/ocpi/v2.3.0"),
+                   DatabaseFilePath:    directory,
+                   DisableLogging:      true,
+                   LoggingPath:         directory
+
+               );
+
+        #endregion
+
+        #region (private) Answer
+
+        /// <summary>
+        /// What a request was answered: the HTTP status, the OCPI status code,
+        /// the identifications of the objects given, and the body.
+        /// </summary>
+        private sealed record Answer(Int32         Status,
+                                     Int32         StatusCode,
+                                     List<String>  Ids,
+                                     String        Text);
+
+        #endregion
+
+    }
+
+}

@@ -7786,6 +7786,155 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         #endregion
 
 
+        #region (private) IsTheCallers(Request, CountryCode, PartyId)
+
+        /// <summary>
+        /// Whether the given party is one of the party that asks: a CPO or an
+        /// EMSP reads, writes and deletes at this hub only what is filed under
+        /// a party of its own.
+        /// </summary>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="CountryCode">The country code of a party.</param>
+        /// <param name="PartyId">The identification of a party.</param>
+        private static Boolean IsTheCallers(OCPIRequest       Request,
+                                            OCPI.CountryCode  CountryCode,
+                                            Party_Id          PartyId)
+
+            => Request.LocalAccessInfo?.Roles.Any(role => role.PartyId.CountryCode == CountryCode &&
+                                                          role.PartyId.PartyId     == PartyId) == true;
+
+        #endregion
+
+        #region (private) NotTheCallersParty(Request)
+
+        /// <summary>
+        /// The answer to a party that names a party not its own: refused,
+        /// whatever is filed under that party, so that it is not told whether
+        /// anything is.
+        /// </summary>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        private static OCPIResponse.Builder NotTheCallersParty(OCPIRequest Request)
+
+            => new (Request) {
+                   StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                   StatusMessage        = "The party is not one of yours!",
+                   HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                       HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                       AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.GET, HTTPMethod.PUT, HTTPMethod.PATCH, HTTPMethod.POST, HTTPMethod.DELETE ],
+                       AccessControlAllowHeaders  = [ "Authorization" ]
+                   }
+               };
+
+        #endregion
+
+        #region (private) ThePartyOfThePathIsTheCallers(Request, out OCPIResponseBuilder)
+
+        /// <summary>
+        /// Whether the party a receiver path names - its country code and its
+        /// party identification - is one of the party that asks.
+        /// </summary>
+        /// <remarks>
+        /// A path whose party cannot be parsed is left to the parsing that
+        /// follows, which answers it.
+        /// </remarks>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="OCPIResponseBuilder">The answer when it is not.</param>
+        private static Boolean ThePartyOfThePathIsTheCallers(OCPIRequest                                     Request,
+                                                             [NotNullWhen(false)] out OCPIResponse.Builder?  OCPIResponseBuilder)
+        {
+
+            OCPIResponseBuilder = null;
+
+            if (!Request.HTTPRequest.TryParseURLParameter<OCPI.CountryCode>("country_code", OCPI.CountryCode.TryParse, out var countryCode) ||
+                !Request.HTTPRequest.TryParseURLParameter<Party_Id>        ("party_id",     Party_Id.        TryParse, out var partyId))
+            {
+                return true;
+            }
+
+            if (IsTheCallers(Request, countryCode, partyId))
+                return true;
+
+            OCPIResponseBuilder = NotTheCallersParty(Request);
+            return false;
+
+        }
+
+        #endregion
+
+        #region (private) ParseCallersPartyId(Request, out PartyId, out OCPIResponseBuilder)
+
+        /// <summary>
+        /// Parse the party a receiver path names, which must be one of the
+        /// party that asks - not one of this hub's own, as the parties of the
+        /// Common API are: what a CPO or an EMSP files here is filed under its
+        /// own party.
+        /// </summary>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="PartyId">The parsed party identification.</param>
+        /// <param name="OCPIResponseBuilder">The OCPI response builder in case of errors.</param>
+        private static Boolean ParseCallersPartyId(OCPIRequest                                     Request,
+                                                   [NotNullWhen(true)]  out Party_Idv3?            PartyId,
+                                                   [NotNullWhen(false)] out OCPIResponse.Builder?  OCPIResponseBuilder)
+        {
+
+            PartyId              = default;
+            OCPIResponseBuilder  = default;
+
+            if (!Request.HTTPRequest.TryParseURLParameter<OCPI.CountryCode>("country_code", OCPI.CountryCode.TryParse, out var countryCode) ||
+                !Request.HTTPRequest.TryParseURLParameter<Party_Id>        ("party_id",     Party_Id.        TryParse, out var partyId))
+            {
+
+                OCPIResponseBuilder = new OCPIResponse.Builder(Request) {
+                    StatusCode           = StatusCode.ClientErrors.InvalidOrMissingParameters,
+                    StatusMessage        = "Invalid country code or party identification!",
+                    HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                        HTTPStatusCode             = HTTPStatusCode.BadRequest,
+                        AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.GET, HTTPMethod.DELETE ],
+                        AccessControlAllowHeaders  = [ "Authorization" ]
+                    }
+                };
+
+                return false;
+
+            }
+
+            if (!IsTheCallers(Request, countryCode, partyId))
+            {
+                OCPIResponseBuilder = NotTheCallersParty(Request);
+                return false;
+            }
+
+            PartyId = Party_Idv3.From(countryCode, partyId);
+            return true;
+
+        }
+
+        #endregion
+
+        #region (private) MayBeGiven(Request, CDRToken)
+
+        /// <summary>
+        /// Whether a session or a charge detail record of the given token may
+        /// be given to the party that asks: to the EMSP whose token it is, and
+        /// any of them to a hub.
+        /// </summary>
+        /// <remarks>
+        /// The hub keeps those of all CPOs side by side, of the tokens of all
+        /// EMSPs: an EMSP was given those of the others too.
+        /// </remarks>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="CDRToken">The token of a session or charge detail record.</param>
+        private static Boolean MayBeGiven(OCPIRequest  Request,
+                                          CDRToken     CDRToken)
+
+            => Request.LocalAccessInfo?.Roles.Any(role => role.Role == Role.HUB ||
+                                                          (role.Role                == Role.EMSP           &&
+                                                           role.PartyId.CountryCode == CDRToken.CountryCode &&
+                                                           role.PartyId.PartyId     == CDRToken.PartyId)) == true;
+
+        #endregion
+
+
         #region (private) RegisterURLTemplates()
 
         private void RegisterURLTemplates()
@@ -8629,10 +8778,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     var filters              = request.GetDateAndPaginationFilters();
 
-                    var allSessions          = CommonAPI.//GetSessions(session => Request.AccessInfo.Value.Roles.Any(role => role.CountryCode == session.CountryCode &&
-                                                         //                                                                  role.PartyId     == session.PartyId)).
-                                                         GetSessions(session => CommonAPI.Parties.Any(partyData => partyData.Id.CountryCode == session.CountryCode &&
-                                                                                                                   partyData.Id.PartyId       == session.PartyId)).
+                    var allSessions          = CommonAPI.GetSessions(session => MayBeGiven(request, session.CDRToken)).
                                                          ToArray();
 
                     var filteredSessions     = allSessions.Where(session => !filters.From.HasValue || session.LastUpdated >  filters.From.Value).
@@ -8768,8 +8914,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                     #region Check session
 
                     if (!request.ParseMandatorySession(CommonAPI,
-                                                       //Request.AccessInfo.Value.Roles.Select(role => new Tuple<CountryCode, Party_Id>(role.CountryCode, role.PartyId)),
-                                                       CommonAPI.Parties.Select(partyData => new Tuple<CountryCode, Party_Id>(partyData.Id.CountryCode, partyData.Id.PartyId)),
+                                                       record => MayBeGiven(request, record.CDRToken),
                                                        out var sessionId,
                                                        out var session,
                                                        out var ocpiResponseBuilder))
@@ -8911,10 +9056,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     var filters              = request.GetDateAndPaginationFilters();
 
-                    var allCDRs              = CommonAPI.//GetCDRs(cdr => Request.AccessInfo.Value.Roles.Any(role => role.CountryCode == cdr.CountryCode &&
-                                                         //                                                          role.PartyId     == cdr.PartyId)).
-                                                         GetCDRs(cdr => CommonAPI.Parties.Any(partyData => partyData.Id.CountryCode == cdr.CountryCode &&
-                                                                                                           partyData.Id.PartyId       == cdr.PartyId)).
+                    var allCDRs              = CommonAPI.GetCDRs(cdr => MayBeGiven(request, cdr.CDRToken)).
                                                          ToArray();
 
                     var filteredCDRs         = allCDRs.Where(CDR => !filters.From.HasValue || CDR.LastUpdated >  filters.From.Value).
@@ -9063,8 +9205,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                     #region Check CDR
 
                     if (!request.ParseMandatoryCDR(CommonAPI,
-                                                   //Request.AccessInfo.Value.Roles.Select(role => new Tuple<CountryCode, Party_Id>(role.CountryCode, role.PartyId)),
-                                                   CommonAPI.Parties.Select(partyData => new Tuple<CountryCode, Party_Id>(partyData.Id.CountryCode, partyData.Id.PartyId)),
+                                                   record => MayBeGiven(request, record.CDRToken),
                                                    out var cdrId,
                                                    out var cdr,
                                                    out var ocpiResponseBuilder))
@@ -9173,9 +9314,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return Task.FromResult(ocpiResponseBuilder);
                     }
@@ -9288,9 +9429,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return ocpiResponseBuilder;
                     }
@@ -9374,6 +9515,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
+                    #endregion
+
                     #region Check token
 
                     if (!request.ParseMandatoryToken(CommonAPI,
@@ -9443,6 +9591,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -9563,6 +9718,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
+
+                    #endregion
+
                     #region Check token
 
                     if (!request.ParseMandatoryToken(CommonAPI,
@@ -9660,6 +9822,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -10359,9 +10528,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return Task.FromResult(ocpiResponseBuilder);
                     }
@@ -10455,9 +10624,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return ocpiResponseBuilder;
                     }
@@ -10542,6 +10711,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
+                    #endregion
+
                     #region Check location
 
                     if (!request.ParseMandatoryLocation(this,
@@ -10622,6 +10798,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -10777,6 +10960,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
+
+                    #endregion
+
                     #region Check location
 
                     if (!request.ParseMandatoryLocation(this,
@@ -10888,6 +11078,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -11005,6 +11202,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
+                    #endregion
+
                     #region Check EVSE
 
                     if (!request.ParseMandatoryLocationEVSE(this,
@@ -11078,6 +11282,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -11213,6 +11424,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
+
+                    #endregion
+
                     #region Check EVSE
 
                     if (!request.ParseMandatoryLocationEVSE(this,
@@ -11310,6 +11528,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -11421,6 +11646,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
+                    #endregion
+
                     #region Check connector
 
                     if (!request.ParseMandatoryLocationEVSEConnector(this,
@@ -11491,6 +11723,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -11620,6 +11859,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
+
+                    #endregion
+
                     #region Check connector
 
                     if (!request.ParseMandatoryLocationEVSEConnector(this,
@@ -11715,6 +11961,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -11818,6 +12071,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -11926,9 +12186,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return Task.FromResult(ocpiResponseBuilder);
                     }
@@ -12015,9 +12275,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return ocpiResponseBuilder;
                     }
@@ -12101,6 +12361,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
+                    #endregion
+
                     #region Check tariff
 
                     if (!request.ParseMandatoryTariff(this,
@@ -12174,6 +12441,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -12313,6 +12587,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
+
+                    #endregion
+
                     #region Check tariff
 
                     if (!request.ParseMandatoryTariff(this,
@@ -12404,6 +12685,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -12622,9 +12910,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return Task.FromResult(ocpiResponseBuilder);
                     }
@@ -12703,17 +12991,6 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
-                    #region Check party identification
-
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
-                    {
-                        return ocpiResponseBuilder;
-                    }
-
-                    #endregion
-
 
                     foreach (var role in request.LocalAccessInfo.Roles)
                         await CommonAPI.RemoveAllSessions(role.PartyId);
@@ -12766,9 +13043,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return ocpiResponseBuilder;
                     }
@@ -12852,6 +13129,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
+
+                    #endregion
+
                     #region Check session
 
                     if (!request.ParseMandatorySession(this,
@@ -12919,6 +13203,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -13045,6 +13336,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
+
+                    #endregion
+
                     #region Check session
 
                     if (!request.ParseMandatorySession(this,
@@ -13140,6 +13438,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
@@ -13245,17 +13550,6 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
-                    #region Check party identification
-
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
-                    {
-                        return Task.FromResult(ocpiResponseBuilder);
-                    }
-
-                    #endregion
-
 
                     var filters       = request.GetDateAndPaginationFilters();
 
@@ -13346,9 +13640,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return Task.FromResult(ocpiResponseBuilder);
                     }
@@ -13358,9 +13652,10 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     var filters       = request.GetDateAndPaginationFilters();
 
-                    var allCDRs       = CommonAPI.GetCDRs(partyId.Value).ToArray();
+                    var allCDRs       = CommonAPI.GetCDRs(cdr => cdr.CountryCode == partyId.Value.CountryCode &&
+                                                         cdr.PartyId     == partyId.Value.PartyId).ToArray();
 
-                    var filteredCDRs  = CommonAPI.GetCDRs().
+                    var filteredCDRs  = allCDRs.
                                                   Where(cdr => !filters.From.HasValue || cdr.LastUpdated >  filters.From.Value).
                                                   Where(cdr => !filters.To.  HasValue || cdr.LastUpdated <= filters.To.  Value).
                                                   ToArray();
@@ -13480,6 +13775,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                     #endregion
 
 
+                    #region Check that the charge detail record is filed under a party of the caller's
+
+                    if (!IsTheCallers(request, newCDR.CountryCode, newCDR.PartyId))
+                        return NotTheCallersParty(request);
+
+                    #endregion
+
                     // ToDo: What kind of error might happen here?
                     var result = await CommonAPI.AddCDR(newCDR);
 
@@ -13563,7 +13865,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
 
                     foreach (var role in request.LocalAccessInfo.Roles)
-                        await CommonAPI.RemoveAllCDRs(role.PartyId);
+                        await CommonAPI.RemoveAllCDRs(cdr => cdr.CountryCode == role.PartyId.CountryCode &&
+                                                            cdr.PartyId     == role.PartyId.PartyId);
 
 
                     return new OCPIResponse.Builder(request) {
@@ -13613,9 +13916,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #region Check party identification
 
-                    if (!request.ParsePartyId(CommonAPI,
-                                              out var partyId,
-                                              out var ocpiResponseBuilder))
+                    if (!ParseCallersPartyId(request,
+                                             out var partyId,
+                                             out var ocpiResponseBuilder))
                     {
                         return ocpiResponseBuilder;
                     }
@@ -13623,7 +13926,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                     #endregion
 
 
-                    var result = await CommonAPI.RemoveAllCDRs(partyId.Value);
+                    var result = await CommonAPI.RemoveAllCDRs(cdr => cdr.CountryCode == partyId.Value.CountryCode &&
+                                                                    cdr.PartyId     == partyId.Value.PartyId);
 
 
                     return new OCPIResponse.Builder(request) {
@@ -13696,6 +14000,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                             });
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return Task.FromResult(notTheCallersParty);
 
                     #endregion
 
@@ -13779,6 +14090,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the party of the path is the caller's
+
+                    if (!ThePartyOfThePathIsTheCallers(request, out var notTheCallersParty))
+                        return notTheCallersParty;
 
                     #endregion
 
