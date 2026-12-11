@@ -3607,8 +3607,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP
 
                     CommonAPI.CommandValueStore.AddOrUpdate(
                         commandId,
-                        (id)    => CommandValues.FromCommand        (command),
-                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                        (id)    => CommandValues.FromCommand        (command, RemoteParty.Id),
+                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand, RemoteParty.Id)
                     );
 
 
@@ -3806,8 +3806,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP
 
                     CommonAPI.CommandValueStore.AddOrUpdate(
                         commandId,
-                        (id)    => CommandValues.FromCommand(command),
-                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                        (id)    => CommandValues.FromCommand(command, RemoteParty.Id),
+                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand, RemoteParty.Id)
                     );
 
 
@@ -4010,8 +4010,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP
 
                     CommonAPI.CommandValueStore.AddOrUpdate(
                         commandId,
-                        (id)    => CommandValues.FromCommand(command),
-                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                        (id)    => CommandValues.FromCommand(command, RemoteParty.Id),
+                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand, RemoteParty.Id)
                     );
 
 
@@ -4208,8 +4208,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP
 
                     CommonAPI.CommandValueStore.AddOrUpdate(
                         commandId,
-                        (id)    => CommandValues.FromCommand(command),
-                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                        (id)    => CommandValues.FromCommand(command, RemoteParty.Id),
+                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand, RemoteParty.Id)
                     );
 
 
@@ -4402,8 +4402,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP
 
                     CommonAPI.CommandValueStore.AddOrUpdate(
                         commandId,
-                        (id)    => CommandValues.FromCommand(command),
-                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                        (id)    => CommandValues.FromCommand(command, RemoteParty.Id),
+                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand, RemoteParty.Id)
                     );
 
 
@@ -4621,8 +4621,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP
 
                     CommonAPI.CommandValueStore.AddOrUpdate(
                         commandId,
-                        (id)    => CommandValues.FromCommand(command),
-                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                        (id)    => CommandValues.FromCommand(command, RemoteParty.Id),
+                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand, RemoteParty.Id)
                     );
 
 
@@ -4834,8 +4834,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.EMSP.HTTP
 
                     CommonAPI.CommandValueStore.AddOrUpdate(
                         commandId,
-                        (id)    => CommandValues.FromCommand(command),
-                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand)
+                        (id)    => CommandValues.FromCommand(command, RemoteParty.Id),
+                        (id, c) => CommandValues.FromUpstreamCommand(command, c.UpstreamCommand, RemoteParty.Id)
                     );
 
 

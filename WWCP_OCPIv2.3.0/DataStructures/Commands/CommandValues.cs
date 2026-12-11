@@ -21,6 +21,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.OCPI;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 #endregion
 
@@ -44,6 +45,18 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// The optional received upstream command.
         /// </summary>
         public IOCPICommand?     UpstreamCommand    { get; }
+
+        /// <summary>
+        /// The remote party the command was sent to: its result is taken from
+        /// that party alone.
+        /// </summary>
+        public RemoteParty_Id?     SentTo               { get; }
+
+        /// <summary>
+        /// The node the command was sent to over the lines of a node: its
+        /// result is taken from that node alone.
+        /// </summary>
+        public NetworkingNode_Id?  SentOverTheLineTo    { get; }
 
         /// <summary>
         /// The command response.
@@ -143,11 +156,15 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         private CommandValues(IOCPICommand      Command,
                               IOCPICommand?     UpstreamCommand,
                               CommandResponse?  Response   = null,
-                              CommandResult?    Result     = null)
+                              CommandResult?    Result     = null,
+                              RemoteParty_Id?   SentTo     = null,
+                              NetworkingNode_Id? SentOverTheLineTo = null)
         {
 
             this.Command          = Command;
             this.UpstreamCommand  = UpstreamCommand;
+            this.SentTo           = SentTo;
+            this.SentOverTheLineTo = SentOverTheLineTo;
             this.Response         = Response;
             this.Result           = Result;
 
@@ -156,16 +173,60 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         #endregion
 
 
+        #region IsAnsweredBy(RemotePartyId)
+
+        /// <summary>
+        /// Whether the given remote party is the one the command was sent to,
+        /// whose result is taken.
+        /// </summary>
+        /// <param name="RemotePartyId">The remote party that sends a result.</param>
+        public Boolean IsAnsweredBy(RemoteParty_Id? RemotePartyId)
+
+            => SentTo.HasValue &&
+               RemotePartyId.HasValue &&
+               SentTo.Value == RemotePartyId.Value;
+
+        #endregion
+
+        #region IsAnsweredOverTheLineBy(FarEnd)
+
+        /// <summary>
+        /// Whether the given node is the one the command was sent to over the
+        /// lines of a node, whose result is taken.
+        /// </summary>
+        /// <param name="FarEnd">The node at the far end of the line a result came over.</param>
+        public Boolean IsAnsweredOverTheLineBy(NetworkingNode_Id FarEnd)
+
+            => SentOverTheLineTo.HasValue &&
+               SentOverTheLineTo.Value == FarEnd;
+
+        #endregion
+
         #region FromCommand(Command)
 
         /// <summary>
         /// Create new command values.
         /// </summary>
         /// <param name="Command">The command.</param>
-        public static CommandValues FromCommand(IOCPICommand Command)
+        public static CommandValues FromCommand(IOCPICommand     Command,
+                                                RemoteParty_Id?  SentTo   = null)
 
             => new (Command,
-                    null);
+                    null,
+                    SentTo: SentTo);
+
+
+        /// <summary>
+        /// A command sent over the lines of a node.
+        /// </summary>
+        /// <param name="Command">The command.</param>
+        /// <param name="SentOverTheLineTo">The node it was sent to.</param>
+        public static CommandValues FromCommandOverTheLine(IOCPICommand       Command,
+                                                           NetworkingNode_Id  SentOverTheLineTo)
+
+            => new (Command,
+                    null,
+                    SentOverTheLineTo: SentOverTheLineTo);
 
         #endregion
 
@@ -189,11 +250,13 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// </summary>
         /// <param name="Command">The command.</param>
         /// <param name="UpstreamCommand">The received upstream command.</param>
-        public static CommandValues FromUpstreamCommand(IOCPICommand  Command,
-                                                        IOCPICommand  UpstreamCommand)
+        public static CommandValues FromUpstreamCommand(IOCPICommand     Command,
+                                                        IOCPICommand     UpstreamCommand,
+                                                        RemoteParty_Id?  SentTo   = null)
 
             => new (Command,
-                    UpstreamCommand);
+                    UpstreamCommand,
+                    SentTo: SentTo);
 
         #endregion
 

@@ -407,6 +407,51 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.UnitTests.HUBTests
         #endregion
 
 
+        #region ACommandResultIsTakenFromTheCPOItWentToAlone()
+
+        /// <summary>
+        /// The hub sent CPO #1 a command: its result is taken from CPO #1
+        /// alone - not without an access token, not from CPO #2 or an EMSP,
+        /// and not at the URL for the result of a command of another kind.
+        /// </summary>
+        [Test]
+        public async Task ACommandResultIsTakenFromTheCPOItWentToAlone()
+        {
+
+            var commandId  = Command_Id.NewRandom();
+            var command    = new StopSessionCommand(Session_Id.Parse("S1"),
+                                                    URL.Parse($"{hubURL}/commands/STOP_SESSION/{commandId}"),
+                                                    commandId);
+
+            api.CommandValueStore[commandId] = CommandValues.FromCommand(command, RemoteParty_Id.Parse("DE-CP1_CPO"));
+
+            var result     = new JObject(new JProperty("result", "ACCEPTED"));
+
+            var none       = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION/{commandId}",  null,        result);
+            var cpo2       = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION/{commandId}",  cpo2Token,   result);
+            var emsp1      = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION/{commandId}",  emsp1Token,  result);
+            var otherKind  = await Send(HttpMethod.Post, $"{hubURL}/commands/START_SESSION/{commandId}", cpo1Token,   result);
+
+            Assert.Multiple(() => {
+                Assert.That(IsRefused(none),                          Is.True, $"The hub took a result without an access token: {none.Text}");
+                Assert.That(IsRefused(cpo2),                          Is.True, $"The hub took the result of CPO #1's command from CPO #2: {cpo2.Text}");
+                Assert.That(IsRefused(emsp1),                         Is.True, $"The hub took the result of CPO #1's command from EMSP #1: {emsp1.Text}");
+                Assert.That(IsRefused(otherKind),                     Is.True, $"The hub took the result of a STOP_SESSION as one of a START_SESSION: {otherKind.Text}");
+                Assert.That(api.CommandValueStore[commandId].Result,  Is.Null, "The hub took a result not from CPO #1.");
+            });
+
+            var own        = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION/{commandId}",  cpo1Token,   result);
+
+            Assert.Multiple(() => {
+                Assert.That(own.StatusCode,                                   Is.EqualTo(1000),                      own.Text);
+                Assert.That(api.CommandValueStore[commandId].Result?.Result,  Is.EqualTo(CommandResultTypes.ACCEPTED), "The hub did not keep the result of CPO #1.");
+            });
+
+        }
+
+        #endregion
+
+
         #region (private) AddRemoteParty(PartyId, Role, Token)
 
         private async Task AddRemoteParty(Party_Idv3   PartyId,
@@ -525,18 +570,19 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.UnitTests.HUBTests
         #region (private) Send(Method, URL, Token, Body = null)
 
         /// <summary>
-        /// A request with the given access token - and what it was answered.
+        /// A request with the given access token, or none - and what it was answered.
         /// </summary>
         private static async Task<Answer> Send(HttpMethod   Method,
                                                String       URL,
-                                               AccessToken  Token,
+                                               AccessToken? Token,
                                                JObject?     Body   = null)
         {
 
             using var http     = new HttpClient();
             using var request  = new HttpRequestMessage(Method, URL);
 
-            request.Headers.TryAddWithoutValidation("Authorization", $"Token {Token}");
+            if (Token is not null)
+                request.Headers.TryAddWithoutValidation("Authorization", $"Token {Token}");
 
             if (Body is not null)
                 request.Content = new StringContent(Body.ToString(), Encoding.UTF8, "application/json");

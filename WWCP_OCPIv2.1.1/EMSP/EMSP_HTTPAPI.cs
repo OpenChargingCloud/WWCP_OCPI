@@ -6832,6 +6832,26 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                 ReserveNowCallbackHTTPResponse,
                 request => {
 
+                    #region Check access token
+
+                    if (request.RemoteParty is null ||
+                        request.LocalAccessInfo?.Status != AccessStatus.ALLOWED)
+                    {
+                        return Task.FromResult(
+                                   new OCPIResponse.Builder(request) {
+                                       StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                       StatusMessage        = "Invalid or blocked access token!",
+                                       HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                           HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                           AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                           AccessControlAllowHeaders  = [ "Authorization" ]
+                                       }
+                                   }
+                               );
+                    }
+
+                    #endregion
+
                     #region Check command identification
 
                     if (!request.ParseCommandId(CommonAPI,
@@ -6870,7 +6890,12 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     #endregion
 
 
-                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues))
+                    // A result is taken from the party the command went to alone,
+                    // and only for a command of its own kind: for any other the
+                    // command is as unknown as one never sent.
+                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues) &&
+                        commandValues.Command is ReserveNowCommand &&
+                        commandValues.IsAnsweredBy(request.RemoteParty.Id))
                     {
 
                         commandValues.Result = commandResult;
@@ -6939,6 +6964,26 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                 CancelReservationCallbackHTTPResponse,
                 request => {
 
+                    #region Check access token
+
+                    if (request.RemoteParty is null ||
+                        request.LocalAccessInfo?.Status != AccessStatus.ALLOWED)
+                    {
+                        return Task.FromResult(
+                                   new OCPIResponse.Builder(request) {
+                                       StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                       StatusMessage        = "Invalid or blocked access token!",
+                                       HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                           HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                           AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                           AccessControlAllowHeaders  = [ "Authorization" ]
+                                       }
+                                   }
+                               );
+                    }
+
+                    #endregion
+
                     #region Check command identification
 
                     if (!request.ParseCommandId(CommonAPI,
@@ -6977,7 +7022,12 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     #endregion
 
 
-                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues))
+                    // A result is taken from the party the command went to alone,
+                    // and only for a command of its own kind: for any other the
+                    // command is as unknown as one never sent.
+                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues) &&
+                        commandValues.Command is CancelReservationCommand &&
+                        commandValues.IsAnsweredBy(request.RemoteParty.Id))
                     {
 
                         commandValues.Result = commandResult;
@@ -7046,6 +7096,26 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                 StartSessionCallbackHTTPResponse,
                 request => {
 
+                    #region Check access token
+
+                    if (request.RemoteParty is null ||
+                        request.LocalAccessInfo?.Status != AccessStatus.ALLOWED)
+                    {
+                        return Task.FromResult(
+                                   new OCPIResponse.Builder(request) {
+                                       StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                       StatusMessage        = "Invalid or blocked access token!",
+                                       HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                           HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                           AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                           AccessControlAllowHeaders  = [ "Authorization" ]
+                                       }
+                                   }
+                               );
+                    }
+
+                    #endregion
+
                     #region Check command identification
 
                     if (!request.ParseCommandId(CommonAPI,
@@ -7084,7 +7154,12 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     #endregion
 
 
-                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues))
+                    // A result is taken from the party the command went to alone,
+                    // and only for a command of its own kind: for any other the
+                    // command is as unknown as one never sent.
+                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues) &&
+                        commandValues.Command is StartSessionCommand &&
+                        commandValues.IsAnsweredBy(request.RemoteParty.Id))
                     {
 
                         commandValues.Result = commandResult;
@@ -7153,6 +7228,26 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                 StopSessionCallbackHTTPResponse,
                 request => {
 
+                    #region Check access token
+
+                    if (request.RemoteParty is null ||
+                        request.LocalAccessInfo?.Status != AccessStatus.ALLOWED)
+                    {
+                        return Task.FromResult(
+                                   new OCPIResponse.Builder(request) {
+                                       StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                       StatusMessage        = "Invalid or blocked access token!",
+                                       HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                           HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                           AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                           AccessControlAllowHeaders  = [ "Authorization" ]
+                                       }
+                                   }
+                               );
+                    }
+
+                    #endregion
+
                     #region Check command identification
 
                     if (!request.ParseCommandId(CommonAPI,
@@ -7191,7 +7286,12 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     #endregion
 
 
-                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues))
+                    // A result is taken from the party the command went to alone,
+                    // and only for a command of its own kind: for any other the
+                    // command is as unknown as one never sent.
+                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues) &&
+                        commandValues.Command is StopSessionCommand &&
+                        commandValues.IsAnsweredBy(request.RemoteParty.Id))
                     {
 
                         commandValues.Result = commandResult;
@@ -7260,6 +7360,26 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                 UnlockConnectorCallbackHTTPResponse,
                 request => {
 
+                    #region Check access token
+
+                    if (request.RemoteParty is null ||
+                        request.LocalAccessInfo?.Status != AccessStatus.ALLOWED)
+                    {
+                        return Task.FromResult(
+                                   new OCPIResponse.Builder(request) {
+                                       StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                       StatusMessage        = "Invalid or blocked access token!",
+                                       HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                           HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                           AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                           AccessControlAllowHeaders  = [ "Authorization" ]
+                                       }
+                                   }
+                               );
+                    }
+
+                    #endregion
+
                     #region Check command identification
 
                     if (!request.ParseCommandId(CommonAPI,
@@ -7298,7 +7418,12 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
                     #endregion
 
 
-                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues))
+                    // A result is taken from the party the command went to alone,
+                    // and only for a command of its own kind: for any other the
+                    // command is as unknown as one never sent.
+                    if (CommonAPI.CommandValueStore.TryGetValue(commandId.Value, out var commandValues) &&
+                        commandValues.Command is UnlockConnectorCommand &&
+                        commandValues.IsAnsweredBy(request.RemoteParty.Id))
                     {
 
                         commandValues.Result = commandResult;

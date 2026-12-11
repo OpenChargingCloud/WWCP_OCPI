@@ -46,6 +46,12 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
         public IOCPICommand?     UpstreamCommand    { get; }
 
         /// <summary>
+        /// The remote party the command was sent to: its result is taken from
+        /// that party alone.
+        /// </summary>
+        public RemoteParty_Id?     SentTo               { get; }
+
+        /// <summary>
         /// The command response.
         /// </summary>
         public CommandResponse?  Response           { get; internal set; }
@@ -145,11 +151,13 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
         private CommandValues(IOCPICommand      Command,
                               IOCPICommand?     UpstreamCommand,
                               CommandResponse?  Response   = null,
-                              CommandResult?    Result     = null)
+                              CommandResult?    Result     = null,
+                              RemoteParty_Id?   SentTo     = null)
         {
 
             this.Command          = Command;
             this.UpstreamCommand  = UpstreamCommand;
+            this.SentTo           = SentTo;
             this.Response         = Response;
             this.Result           = Result;
 
@@ -158,16 +166,33 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
         #endregion
 
 
+        #region IsAnsweredBy(RemotePartyId)
+
+        /// <summary>
+        /// Whether the given remote party is the one the command was sent to,
+        /// whose result is taken.
+        /// </summary>
+        /// <param name="RemotePartyId">The remote party that sends a result.</param>
+        public Boolean IsAnsweredBy(RemoteParty_Id? RemotePartyId)
+
+            => SentTo.HasValue &&
+               RemotePartyId.HasValue &&
+               SentTo.Value == RemotePartyId.Value;
+
+        #endregion
+
         #region FromCommand(Command)
 
         /// <summary>
         /// Create new command values.
         /// </summary>
         /// <param name="Command">The command.</param>
-        public static CommandValues FromCommand(IOCPICommand Command)
+        public static CommandValues FromCommand(IOCPICommand     Command,
+                                                RemoteParty_Id?  SentTo   = null)
 
             => new (Command,
-                    null);
+                    null,
+                    SentTo: SentTo);
 
         #endregion
 
@@ -191,11 +216,13 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
         /// </summary>
         /// <param name="Command">The command.</param>
         /// <param name="UpstreamCommand">The received upstream command.</param>
-        public static CommandValues FromUpstreamCommand(IOCPICommand  Command,
-                                                        IOCPICommand  UpstreamCommand)
+        public static CommandValues FromUpstreamCommand(IOCPICommand     Command,
+                                                        IOCPICommand     UpstreamCommand,
+                                                        RemoteParty_Id?  SentTo   = null)
 
             => new (Command,
-                    UpstreamCommand);
+                    UpstreamCommand,
+                    SentTo: SentTo);
 
         #endregion
 

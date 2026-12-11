@@ -106,7 +106,12 @@ namespace cloud.charging.open.protocols.OCPI
         /// <param name="Length">The expected length of the command identification.</param>
         public static Command_Id NewRandom(Byte Length = 50)
 
-            => new (RandomExtensions.RandomString(Length));
+            => new (System.Security.Cryptography.RandomNumberGenerator.GetString(randomCharacters, Length));
+
+        /// <summary>
+        /// The characters of a random command identification: no I, l or O.
+        /// </summary>
+        private const String randomCharacters = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
         #endregion
 
