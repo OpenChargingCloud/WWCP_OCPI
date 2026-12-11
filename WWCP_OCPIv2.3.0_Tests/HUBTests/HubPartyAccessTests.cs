@@ -437,6 +437,101 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.HUBTests
         #endregion
 
 
+        #region OnlyAnEMSPSendsCommands()
+
+        /// <summary>
+        /// A CPO sends the hub no commands: an EMSP does.
+        /// </summary>
+        [Test]
+        public async Task OnlyAnEMSPSendsCommands()
+        {
+
+            var unlock  = new UnlockConnectorCommand(Location_Id. Parse("LOC0001"),
+                                                     EVSE_UId.    Parse("DE*CP1*E*LOC0001*1"),
+                                                     Connector_Id.Parse("1"),
+                                                     URL.Parse("http://127.0.0.1/emsp/commands/UNLOCK_CONNECTOR/1")).ToJSON();
+
+            var cpo1    = await Send(HttpMethod.Post, $"{hubURL}/commands/UNLOCK_CONNECTOR", cpo1Token,  unlock);
+            var emsp1   = await Send(HttpMethod.Post, $"{hubURL}/commands/UNLOCK_CONNECTOR", emsp1Token, unlock);
+
+            Assert.Multiple(() => {
+                Assert.That(Status(cpo1),      Is.EqualTo(403),             $"The hub took a command from CPO #1: {cpo1.Text}");
+                Assert.That(emsp1.StatusCode,  Is.EqualTo(1000),            emsp1.Text);
+                Assert.That(ResultOf(emsp1),   Is.EqualTo("NOT_SUPPORTED"), emsp1.Text);
+            });
+
+        }
+
+        #endregion
+
+        #region AnEMSPSendsCommandsWithItsOwnTokensAlone()
+
+        /// <summary>
+        /// An EMSP starts sessions and reserves with the tokens of its own
+        /// party alone, not with those of another EMSP.
+        /// </summary>
+        [Test]
+        public async Task AnEMSPSendsCommandsWithItsOwnTokensAlone()
+        {
+
+            var responseURL   = URL.Parse("http://127.0.0.1/emsp/commands/1");
+
+            var startOther    = await Send(HttpMethod.Post, $"{hubURL}/commands/START_SESSION", emsp1Token,
+                                           new StartSessionCommand(ACommandToken(emsp2Id), Location_Id.Parse("LOC0001"), responseURL).ToJSON());
+            var startOwn      = await Send(HttpMethod.Post, $"{hubURL}/commands/START_SESSION", emsp1Token,
+                                           new StartSessionCommand(ACommandToken(emsp1Id), Location_Id.Parse("LOC0001"), responseURL).ToJSON());
+
+            var reserveOther  = await Send(HttpMethod.Post, $"{hubURL}/commands/RESERVE_NOW",   emsp1Token,
+                                           AReservation(ACommandToken(emsp2Id), responseURL));
+            var reserveOwn    = await Send(HttpMethod.Post, $"{hubURL}/commands/RESERVE_NOW",   emsp1Token,
+                                           AReservation(ACommandToken(emsp1Id), responseURL));
+
+            Assert.Multiple(() => {
+                Assert.That(Status(startOther),     Is.EqualTo(403),             $"EMSP #1 started a session with a token of EMSP #2: {startOther.Text}");
+                Assert.That(Status(reserveOther),   Is.EqualTo(403),             $"EMSP #1 reserved with a token of EMSP #2: {reserveOther.Text}");
+                Assert.That(startOwn.  StatusCode,  Is.EqualTo(1000),            startOwn.  Text);
+                Assert.That(reserveOwn.StatusCode,  Is.EqualTo(1000),            reserveOwn.Text);
+                Assert.That(ResultOf(startOwn),     Is.EqualTo("NOT_SUPPORTED"), startOwn.  Text);
+                Assert.That(ResultOf(reserveOwn),   Is.EqualTo("NOT_SUPPORTED"), reserveOwn.Text);
+            });
+
+        }
+
+        #endregion
+
+        #region AnEMSPStopsTheSessionsOfItsOwnTokensAlone()
+
+        /// <summary>
+        /// An EMSP stops the sessions of its own tokens alone: one of another
+        /// EMSP's token is answered as one the hub does not know.
+        /// </summary>
+        [Test]
+        public async Task AnEMSPStopsTheSessionsOfItsOwnTokensAlone()
+        {
+
+            var responseURL  = URL.Parse("http://127.0.0.1/emsp/commands/STOP_SESSION/1");
+
+            var other        = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION", emsp1Token,
+                                          new StopSessionCommand(Session_Id.Parse("S2"), responseURL).ToJSON());
+            var unknown      = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION", emsp1Token,
+                                          new StopSessionCommand(Session_Id.Parse("S9"), responseURL).ToJSON());
+            var own          = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION", emsp1Token,
+                                          new StopSessionCommand(Session_Id.Parse("S1"), responseURL).ToJSON());
+            var ofEMSP2      = await Send(HttpMethod.Post, $"{hubURL}/commands/STOP_SESSION", emsp2Token,
+                                          new StopSessionCommand(Session_Id.Parse("S2"), responseURL).ToJSON());
+
+            Assert.Multiple(() => {
+                Assert.That(ResultOf(other),    Is.EqualTo("UNKNOWN_SESSION"), $"EMSP #1 stopped a session of EMSP #2: {other.Text}");
+                Assert.That(ResultOf(unknown),  Is.EqualTo("UNKNOWN_SESSION"), unknown.Text);
+                Assert.That(ResultOf(own),      Is.EqualTo("NOT_SUPPORTED"),   own.    Text);
+                Assert.That(ResultOf(ofEMSP2),  Is.EqualTo("NOT_SUPPORTED"),   ofEMSP2.Text);
+            });
+
+        }
+
+        #endregion
+
+
         #region (private) AddRemoteParty(PartyId, Role, Token)
 
         private async Task AddRemoteParty(Party_Idv3   PartyId,
@@ -534,6 +629,45 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.HUBTests
                    TokenType.  RFID,
                    Contract_Id.Parse($"{EMSPId.CountryCode}-{EMSPId.PartyId}-C12345678-X")
                );
+
+        #endregion
+
+        #region (private) ACommandToken(EMSPId) / AReservation(Token, ResponseURL) / ResultOf(Answer)
+
+        /// <summary>
+        /// A token of the given EMSP, as a command carries it.
+        /// </summary>
+        private static Token ACommandToken(Party_Idv3 EMSPId)
+
+            => new (
+                   EMSPId.CountryCode,
+                   EMSPId.PartyId,
+                   Token_Id.   Parse("CMDTOKEN"),
+                   TokenType.  APP_USER,
+                   Contract_Id.Parse($"{EMSPId.CountryCode}-{EMSPId.PartyId}-C12345678-X"),
+                   $"EMSP {EMSPId}",
+                   true,
+                   WhitelistType.ALWAYS
+               );
+
+        private static JObject AReservation(Token Token, URL ResponseURL)
+
+            => new ReserveNowCommand(
+                   Token,
+                   new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero),
+                   Reservation_Id.Parse("R1"),
+                   Location_Id.   Parse("LOC0001"),
+                   ResponseURL
+               ).ToJSON();
+
+        /// <summary>
+        /// The result of the command response a request was answered.
+        /// </summary>
+        private static String? ResultOf(Answer Answer)
+
+            => Answer.Text.StartsWith('{')
+                   ? JObject.Parse(Answer.Text)["data"]?["result"]?.Value<String>()
+                   : null;
 
         #endregion
 

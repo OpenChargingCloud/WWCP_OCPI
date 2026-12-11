@@ -7935,6 +7935,83 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         #endregion
 
 
+        #region (private) SendsCommands(Request, out OCPIResponseBuilder)
+
+        /// <summary>
+        /// Whether the party that asks may send this hub commands: an EMSP,
+        /// or a hub, but not a CPO.
+        /// </summary>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="OCPIResponseBuilder">The answer when it may not.</param>
+        private static Boolean SendsCommands(OCPIRequest                                     Request,
+                                             [NotNullWhen(false)] out OCPIResponse.Builder?  OCPIResponseBuilder)
+        {
+
+            OCPIResponseBuilder = null;
+
+            if (Request.LocalAccessInfo?.Roles.Any(role => role.Role == Role.EMSP ||
+                                                          role.Role == Role.HUB) == true)
+            {
+                return true;
+            }
+
+            OCPIResponseBuilder = new (Request) {
+                                      StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                      StatusMessage        = "Only an EMSP sends commands!",
+                                      HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                                          HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                          AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                          AccessControlAllowHeaders  = [ "Authorization" ]
+                                      }
+                                  };
+
+            return false;
+
+        }
+
+        #endregion
+
+        #region (private) IsTheCallersToken(Request, Token, out OCPIResponseBuilder)
+
+        /// <summary>
+        /// Whether a command may be sent with the given token by the party
+        /// that asks: by the EMSP whose token it is, and with any by a hub.
+        /// </summary>
+        /// <param name="Request">The OCPI request of the party that asks.</param>
+        /// <param name="Token">The token of a command.</param>
+        /// <param name="OCPIResponseBuilder">The answer when it may not.</param>
+        private static Boolean IsTheCallersToken(OCPIRequest                                     Request,
+                                                 Token                                           Token,
+                                                 [NotNullWhen(false)] out OCPIResponse.Builder?  OCPIResponseBuilder)
+        {
+
+            OCPIResponseBuilder = null;
+
+            if (Request.LocalAccessInfo?.Roles.Any(role => role.Role == Role.HUB ||
+                                                          (role.Role                == Role.EMSP        &&
+                                                           role.PartyId.CountryCode == Token.CountryCode &&
+                                                           role.PartyId.PartyId     == Token.PartyId)) == true)
+            {
+                return true;
+            }
+
+            OCPIResponseBuilder = new (Request) {
+                                      StatusCode           = StatusCode.ClientErrors.GenericClientError,
+                                      StatusMessage        = "The token is not one of yours!",
+                                      HTTPResponseBuilder  = new HTTPResponse.Builder(Request.HTTPRequest) {
+                                          HTTPStatusCode             = HTTPStatusCode.Forbidden,
+                                          AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                          AccessControlAllowHeaders  = [ "Authorization" ]
+                                      }
+                                  };
+
+            return false;
+
+        }
+
+        #endregion
+
+
         #region (private) RegisterURLTemplates()
 
         private void RegisterURLTemplates()
@@ -9948,6 +10025,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the caller may send commands
+
+                    if (!SendsCommands(request, out var notAnEMSPResponse))
+                        return notAnEMSPResponse;
+
+                    #endregion
+
                     #region Parse ReserveNow command JSON
 
                     if (!request.TryParseJObjectRequestBody(out var reserveNowJSON, out var ocpiResponse))
@@ -9969,6 +10053,14 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+
+                    #region Check that the token is the caller's
+
+                    if (!IsTheCallersToken(request, reserveNowCommand.Token, out var notTheCallersTokenResponse))
+                        return notTheCallersTokenResponse;
 
                     #endregion
 
@@ -10059,6 +10151,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the caller may send commands
+
+                    if (!SendsCommands(request, out var notAnEMSPResponse))
+                        return notAnEMSPResponse;
 
                     #endregion
 
@@ -10176,6 +10275,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the caller may send commands
+
+                    if (!SendsCommands(request, out var notAnEMSPResponse))
+                        return notAnEMSPResponse;
+
+                    #endregion
+
                     #region Parse StartSession command JSON
 
                     if (!request.TryParseJObjectRequestBody(out var startSessionJSON, out var ocpiResponse))
@@ -10197,6 +10303,14 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+
+                    #region Check that the token is the caller's
+
+                    if (!IsTheCallersToken(request, startSessionCommand.Token, out var notTheCallersTokenResponse))
+                        return notTheCallersTokenResponse;
 
                     #endregion
 
@@ -10290,6 +10404,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
                     #endregion
 
+                    #region Check that the caller may send commands
+
+                    if (!SendsCommands(request, out var notAnEMSPResponse))
+                        return notAnEMSPResponse;
+
+                    #endregion
+
                     #region Parse StopSession command JSON
 
                     if (!request.TryParseJObjectRequestBody(out var stopSessionJSON, out var ocpiResponse))
@@ -10305,6 +10426,38 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                    StatusMessage        = "Could not parse the given 'STOP_SESSION' command JSON: " + errorResponse,
                                    HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
                                        HTTPStatusCode             = HTTPStatusCode.BadRequest,
+                                       AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
+                                       AccessControlAllowHeaders  = [ "Authorization" ]
+                                   }
+                               };
+
+                    }
+
+                    #endregion
+
+
+                    #region Check that the session is the caller's
+
+                    // A session of another EMSP's token is answered as one this hub
+                    // does not know, so that the caller is not told whether it is.
+                    if (!CommonAPI.GetSessions(session => session.Id == stopSessionCommand.SessionId &&
+                                                          MayBeGiven(request, session.CDRToken)).Any())
+                    {
+
+                        return new OCPIResponse.Builder(request) {
+                                   StatusCode           = StatusCode.Success,
+                                   StatusMessage        = CommonAPI.DefaultStatusMessage,
+                                   Data                 = new CommandResponse(
+                                                              stopSessionCommand,
+                                                              CommandResponseTypes.UNKNOWN_SESSION,
+                                                              Timeout:   TimeSpan.FromSeconds(15),
+                                                              Messages:  DisplayTexts.Create("Unknown session!")
+                                                          ).ToJSON(
+                                                              CustomCommandResponseSerializer,
+                                                              CustomDisplayTextSerializer
+                                                          ),
+                                   HTTPResponseBuilder  = new HTTPResponse.Builder(request.HTTPRequest) {
+                                       HTTPStatusCode             = HTTPStatusCode.OK,
                                        AccessControlAllowMethods  = [ HTTPMethod.OPTIONS, HTTPMethod.POST ],
                                        AccessControlAllowHeaders  = [ "Authorization" ]
                                    }
@@ -10401,6 +10554,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                };
 
                     }
+
+                    #endregion
+
+                    #region Check that the caller may send commands
+
+                    if (!SendsCommands(request, out var notAnEMSPResponse))
+                        return notAnEMSPResponse;
 
                     #endregion
 
