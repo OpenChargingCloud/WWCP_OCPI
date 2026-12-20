@@ -33,6 +33,7 @@ using cloud.charging.open.protocols.WWCP.POI;
 using EnergyMix            = cloud.charging.open.protocols.OCPI.EnergyMix;
 using EnergySourceCategory = cloud.charging.open.protocols.OCPI.EnergySourceCategory;
 using EnvironmentalImpact  = cloud.charging.open.protocols.OCPI.EnvironmentalImpact;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

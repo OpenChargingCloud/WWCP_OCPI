@@ -26,6 +26,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPI;
 using cloud.charging.open.protocols.OCPIv3_0;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

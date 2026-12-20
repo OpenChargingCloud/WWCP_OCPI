@@ -23,6 +23,7 @@ using org.GraphDefined.Vanaheimr.Aegir;
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPI.UnitTests;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
