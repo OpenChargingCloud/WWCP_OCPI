@@ -49,19 +49,55 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             ActionPermission.Needs("GetClientInfos",  "hubclientinfo:read"),
             ActionPermission.Needs("PutClientInfo",   "hubclientinfo:edit"),
 
+            // Locations, 2.3.0: an EMSP asks a CPO for its locations, a CPO an EMSP
+            // for the copy it has, and sends it what is new or changed.
+            ActionPermission.Needs("GetLocations",           "locations:read"),
+            ActionPermission.Needs("GetLocation",            "locations:read"),
+            ActionPermission.Needs("GetEVSE",                "locations:read"),
+            ActionPermission.Needs("GetConnector",           "locations:read"),
+            ActionPermission.Needs("PutLocation",            "locations:edit"),
+            ActionPermission.Needs("PutEVSE",                "locations:edit"),
+            ActionPermission.Needs("PutConnector",           "locations:edit"),
+            ActionPermission.Needs("PatchLocation",          "locations:edit"),
+            ActionPermission.Needs("PatchEVSE",              "locations:edit"),
+            ActionPermission.Needs("PatchConnector",         "locations:edit"),
+
+            // Sessions, 2.3.0: how a driver wants to charge is no change of the session,
+            // but asks the charging station to do something.
+            ActionPermission.Needs("GetSessions",            "sessions:read"),
+            ActionPermission.Needs("GetSession",             "sessions:read"),
+            ActionPermission.Needs("PutSession",             "sessions:edit"),
+            ActionPermission.Needs("PatchSession",           "sessions:edit"),
+            ActionPermission.Needs("SetChargingPreferences", "sessions:run"),
+
+            // Charge detail records, 2.3.0: sent once, and never changed.
+            ActionPermission.Needs("GetCDRs",                "cdrs:read"),
+            ActionPermission.Needs("GetCDR",                 "cdrs:read"),
+            ActionPermission.Needs("PostCDR",                "cdrs:edit"),
+
+            // Tariffs, 2.3.0.
+            ActionPermission.Needs("GetTariffs",             "tariffs:read"),
+            ActionPermission.Needs("GetTariff",              "tariffs:read"),
+            ActionPermission.Needs("PutTariff",              "tariffs:edit"),
+            ActionPermission.Needs("DeleteTariff",           "tariffs:edit"),
+
             // Tokens, 2.2.1 and 2.3.0: a CPO asks an EMSP whether a token may charge
-            // now - real-time authorization, which changes nothing there.
-            ActionPermission.Needs("AuthorizeToken",  "tokens:read"),
+            // now - real-time authorization, which changes nothing there. The others
+            // 2.3.0 alone.
+            ActionPermission.Needs("AuthorizeToken",         "tokens:read"),
+            ActionPermission.Needs("GetTokens",              "tokens:read"),
+            ActionPermission.Needs("GetToken",               "tokens:read"),
+            ActionPermission.Needs("PutToken",               "tokens:edit"),
+            ActionPermission.Needs("PatchToken",             "tokens:edit"),
 
-            // Locations, 2.3.0: a CPO sends an EMSP a location, whole, and what
-            // changed at one of its EVSEs.
-            ActionPermission.Needs("PutLocation",     "locations:edit"),
-            ActionPermission.Needs("PatchEVSE",       "locations:edit"),
-
-            // Commands, 2.3.0: an EMSP asks a CPO to unlock a connector, and the
-            // CPO tells it how the command went.
-            ActionPermission.Needs("UnlockConnector", "commands:run"),
-            ActionPermission.Needs("CommandResult",   "commands:edit")
+            // Commands, 2.3.0: an EMSP asks a CPO to do something at a charging
+            // station, and the CPO tells it how the command went.
+            ActionPermission.Needs("StartSession",           "commands:run"),
+            ActionPermission.Needs("StopSession",            "commands:run"),
+            ActionPermission.Needs("ReserveNow",             "commands:run"),
+            ActionPermission.Needs("CancelReservation",      "commands:run"),
+            ActionPermission.Needs("UnlockConnector",        "commands:run"),
+            ActionPermission.Needs("CommandResult",          "commands:edit")
 
         ];
 

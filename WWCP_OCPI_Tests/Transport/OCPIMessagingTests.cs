@@ -513,6 +513,38 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
 
         #endregion
 
+        #region NoParty_HandedOn_WhereTheNodeSaysSo()
+
+        /// <summary>
+        /// A node may answer a line of no party all the same: a message that says
+        /// itself whose it is reaches its handler, without one.
+        /// </summary>
+        [Test]
+        public async Task NoParty_HandedOn_WhereTheNodeSaysSo()
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+            var asked       = new ConcurrentQueue<OCPIParty?>();
+
+            hub.Messaging.PartyOf        = line => null;
+            hub.Messaging.AnswerNoParty  = true;
+
+            V2_3_0.TokenAuthorizationMessages.OnAuthorizeToken(hub.Messaging, (request, authorizeToken, cancellationToken) => {
+                asked.Enqueue(request.Party);
+                return Task.FromResult(OCPIReply.Answer());
+            });
+
+            var answer = await cpo.Messaging.SendRequest(HubId, "2.3.0", "AuthorizeToken", new JObject(new JProperty("token_uid", "012345678")));
+
+            Assert.Multiple(() => {
+                Assert.That(answer.ErrorCode, Is.Null, answer.Description);
+                Assert.That(asked,            Is.EqualTo(new OCPIParty?[] { null }));
+            });
+
+        }
+
+        #endregion
+
         #region PutClientInfo_OnlyFromAHub()
 
         [Test]
@@ -615,15 +647,51 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
             V2_3_0.HubClientInfoMessages.OnPutClientInfo (node.Messaging, (request, clientInfo, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
             V2_2_1.TokenAuthorizationMessages.OnAuthorizeToken(node.Messaging, (request, authorizeToken, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
             V2_3_0.TokenAuthorizationMessages.OnAuthorizeToken(node.Messaging, (request, authorizeToken, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
-            V2_3_0.LocationMessages.  OnPutLocation    (node.Messaging, (request, location,       cancellationToken) => Task.FromResult(OCPIReply.Answer()));
-            V2_3_0.LocationMessages.  OnPatchEVSE      (node.Messaging, (request, patchEVSE,      cancellationToken) => Task.FromResult(OCPIReply.Answer()));
-            V2_3_0.CommandMessages.   OnUnlockConnector(node.Messaging, (request, command,        cancellationToken) => Task.FromResult(OCPIReply.Answer()));
-            V2_3_0.CommandMessages.   OnCommandResult  (node.Messaging, (request, commandResult,  cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnGetLocations            (node.Messaging, (request, cancellationToken) => Task.FromResult<IEnumerable<V2_3_0.Location>>([]));
+            V2_3_0.LocationMessages. OnGetLocation             (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnGetEVSE                 (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnGetConnector            (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnPutLocation             (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnPutEVSE                 (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnPutConnector            (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnPatchLocation           (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnPatchEVSE               (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.LocationMessages. OnPatchConnector          (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.SessionMessages.  OnGetSessions             (node.Messaging, (request, cancellationToken) => Task.FromResult<IEnumerable<V2_3_0.Session>>([]));
+            V2_3_0.SessionMessages.  OnGetSession              (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.SessionMessages.  OnPutSession              (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.SessionMessages.  OnPatchSession            (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.SessionMessages.  OnSetChargingPreferences  (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CDRMessages.      OnGetCDRs                 (node.Messaging, (request, cancellationToken) => Task.FromResult<IEnumerable<V2_3_0.CDR>>([]));
+            V2_3_0.CDRMessages.      OnGetCDR                  (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CDRMessages.      OnPostCDR                 (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.TariffMessages.   OnGetTariffs              (node.Messaging, (request, cancellationToken) => Task.FromResult<IEnumerable<V2_3_0.Tariff>>([]));
+            V2_3_0.TariffMessages.   OnGetTariff               (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.TariffMessages.   OnPutTariff               (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.TariffMessages.   OnDeleteTariff            (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.TokenMessages.    OnGetTokens               (node.Messaging, (request, cancellationToken) => Task.FromResult<IEnumerable<V2_3_0.Token>>([]));
+            V2_3_0.TokenMessages.    OnGetToken                (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.TokenMessages.    OnPutToken                (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.TokenMessages.    OnPatchToken              (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.  OnStartSession            (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.  OnStopSession             (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.  OnReserveNow              (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.  OnCancelReservation       (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.  OnUnlockConnector         (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+            V2_3_0.CommandMessages.  OnCommandResult           (node.Messaging, (request, asked, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
 
             var known = OCPIActionPermissions.All.Select(permission => permission.Action).ToHashSet(StringComparer.Ordinal);
 
-            Assert.That(node.Messaging.Actions.Select(action => action.Action).Distinct().Where(action => !known.Contains(action)),
-                        Is.Empty);
+            Assert.Multiple(() => {
+
+                Assert.That(node.Messaging.Actions.Select(action => action.Action).Distinct().Where(action => !known.Contains(action)),
+                            Is.Empty);
+
+                // And nothing is in it that no node answers.
+                Assert.That(known.Except(node.Messaging.Actions.Select(action => action.Action)),
+                            Is.Empty);
+
+            });
 
         }
 

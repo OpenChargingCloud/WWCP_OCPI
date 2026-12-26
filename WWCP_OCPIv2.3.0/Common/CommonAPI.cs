@@ -12720,30 +12720,15 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
 
             }
 
-            EVSE.UpdateConnector(Connector);
-
-            // Update EVSE/location timestamps!
-            var evseBuilder     = EVSE.ToBuilder();
-            evseBuilder.LastUpdated = Connector.LastUpdated;
-            await AddOrUpdateEVSE(
+            await StoreConnector(
                       Location,
-                      evseBuilder,
-                      (AllowDowngrades ?? this.AllowDowngrades) == false,
-
+                      EVSE,
+                      Connector,
                       SkipNotifications,
                       EventTrackingId,
                       CurrentUserId,
                       CancellationToken
                   );
-
-
-            if (Connector.ParentEVSE?.ParentLocation is not null)
-                await LogEvent(
-                          OnLocationChanged,
-                          loggingDelegate => loggingDelegate.Invoke(
-                              Connector.ParentEVSE.ParentLocation
-                          )
-                      );
 
 
             return ConnectorExistedBefore
@@ -12779,17 +12764,10 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             if (patchResult.IsSuccessAndDataNotNull(out var data))
             {
 
-                EVSE.UpdateConnector(data);
-
-                // Update EVSE/location timestamps!
-                var evseBuilder = EVSE.ToBuilder();
-                evseBuilder.LastUpdated = data.LastUpdated;
-
-                await AddOrUpdateEVSE(
+                await StoreConnector(
                           Location,
-                          evseBuilder,
-                          (AllowDowngrades ?? this.AllowDowngrades) == false,
-
+                          EVSE,
+                          data,
                           SkipNotifications,
                           EventTrackingId,
                           CurrentUserId,
@@ -12799,6 +12777,76 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             }
 
             return patchResult;
+
+        }
+
+        #endregion
+
+        #region (private) StoreConnector(Location, EVSE, Connector, ...)
+
+        /// <summary>
+        /// Store a connector that is new or changed, with its EVSE and location.
+        /// </summary>
+        /// <remarks>
+        /// On copies of the EVSE and the location stored, as in AddOrUpdateEVSE: the
+        /// EVSE was changed in place, and where the connector was changed before its
+        /// EVSE the change was then neither stored nor told. Neither the EVSE nor
+        /// the location goes back in time for a connector.
+        /// </remarks>
+        private async Task StoreConnector(Location           Location,
+                                          EVSE               EVSE,
+                                          Connector          Connector,
+                                          Boolean            SkipNotifications,
+                                          EventTracking_Id?  EventTrackingId,
+                                          User_Id?           CurrentUserId,
+                                          CancellationToken  CancellationToken)
+        {
+
+            var evseBuilder = EVSE.ToBuilder();
+
+            evseBuilder.SetConnector(Connector);
+
+            if (Connector.LastUpdated > evseBuilder.LastUpdated)
+                evseBuilder.LastUpdated = Connector.LastUpdated;
+
+            if ((EVSE?) evseBuilder is not { } newEVSE)
+                return;
+
+            var locationBuilder = Location.ToBuilder();
+
+            locationBuilder.SetEVSE(newEVSE);
+
+            if (newEVSE.LastUpdated > locationBuilder.LastUpdated)
+                locationBuilder.LastUpdated = newEVSE.LastUpdated;
+
+            var stored = await AddOrUpdateLocation(
+                                   locationBuilder,
+                                   true,
+                                   true,
+                                   EventTrackingId,
+                                   CurrentUserId,
+                                   CancellationToken
+                               );
+
+            if (SkipNotifications ||
+                !stored.IsSuccessAndDataNotNull(out var storedLocation))
+            {
+                return;
+            }
+
+            await LogEvent(
+                      OnLocationChanged,
+                      loggingDelegate => loggingDelegate.Invoke(
+                          storedLocation
+                      )
+                  );
+
+            await LogEvent(
+                      OnEVSEChanged,
+                      loggingDelegate => loggingDelegate.Invoke(
+                          newEVSE
+                      )
+                  );
 
         }
 

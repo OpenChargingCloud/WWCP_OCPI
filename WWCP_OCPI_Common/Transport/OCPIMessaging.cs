@@ -462,6 +462,14 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         public Func<OCPIMessageLine, OCPIParty?>?  PartyOf           { get; set; }
 
         /// <summary>
+        /// Whether a request over a line <see cref="PartyOf"/> says no party of is
+        /// handed on without one, instead of being refused: a message that needs
+        /// to know who asks refuses it then, and one that says itself whose it
+        /// is does not.
+        /// </summary>
+        public Boolean                             AnswerNoParty     { get; set; }
+
+        /// <summary>
         /// Why a request that came over a line may not be handed to its
         /// handler - the rights of the login the line came in under, say -, or
         /// null where it may. A reason is answered with a SecurityError; a gate
@@ -960,7 +968,8 @@ namespace cloud.charging.open.protocols.OCPI.Transport
                     OCPIParty? party = null;
 
                     if (PartyOf is not null &&
-                        (party = PartyOf(Line)) is null)
+                        (party = PartyOf(Line)) is null &&
+                        !AnswerNoParty)
                     {
                         reply = new OCPIErrorFrame(Request.Id,
                                                    OCPIFrameErrors.SecurityError,

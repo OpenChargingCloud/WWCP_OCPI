@@ -39,7 +39,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
     /// The HTTP API for charge point operators.
     /// EMSPs will connect to this API.
     /// </summary>
-    public class CPO_HTTPAPI : AHTTPExtAPIExtension2<CommonAPI, HTTPExtAPI>
+    public partial class CPO_HTTPAPI : AHTTPExtAPIExtension2<CommonAPI, HTTPExtAPI>
     {
 
         #region Data
@@ -2470,83 +2470,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         }
 
         #endregion
-
-        #endregion
-
-
-        #region AnswerCommandsOverTheLine(Messaging)
-
-        /// <summary>
-        /// Answer the commands EMSPs send over the lines of a node - the message
-        /// UnlockConnector - as those POSTed over HTTP: by OnUnlockConnectorCommand,
-        /// which is asked after the command was answered with ACCEPTED, and whose
-        /// result goes back to the EMSP over its line as the message
-        /// CommandResult. Without a handler the command is NOT_SUPPORTED.
-        /// </summary>
-        /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
-        public void AnswerCommandsOverTheLine(OCPIMessaging Messaging)
-
-            => Messaging.OnUnlockConnector((request, command, cancellationToken) => {
-
-                   if (request.Party is null)
-                       return Task.FromResult(OCPIReply.Error(OCPIFrameErrors.SecurityError,
-                                                              "The line says of no EMSP, and a command is answered only to an EMSP!"));
-
-                   var onUnlockConnectorCommand = OnUnlockConnectorCommand;
-
-                   if (onUnlockConnectorCommand is null)
-                       return Task.FromResult(OCPIReply.Answer(
-                                                  new CommandResponse(
-                                                      command,
-                                                      CommandResponseTypes.NOT_SUPPORTED,
-                                                      TimeSpan.FromSeconds(15),
-                                                      DisplayTexts.Create("Not supported!")
-                                                  ).ToJSON(CustomCommandResponseSerializer, CustomDisplayTextSerializer)
-                                              ));
-
-                   var emsp = request.Party.Id;
-                   var line = request.Line.FarEnd;
-
-                   _ = Task.Run(async () => {
-
-                       CommandResult result;
-
-                       try
-                       {
-                           result = await onUnlockConnectorCommand.Invoke(
-                                              RemoteParty_Id.From(emsp, Role.EMSP),
-                                              emsp.AsEMSPId(),
-                                              null,
-                                              command
-                                          ).ConfigureAwait(false);
-                       }
-                       catch (Exception e)
-                       {
-                           result = new CommandResult(CommandResultTypes.FAILED, DisplayTexts.Create(e.Message));
-                       }
-
-                       try
-                       {
-                           await Messaging.SendCommandResult(
-                                     line,
-                                     command.Id,
-                                     result,
-                                     EventTrackingId: request.EventTrackingId
-                                 ).ConfigureAwait(false);
-                       }
-                       catch
-                       { }
-
-                   });
-
-                   return Task.FromResult(OCPIReply.Answer(
-                                              CommandResponse.ACCEPTED(
-                                                  TimeSpan.FromSeconds(120),
-                                                  DisplayTexts.Create("Command accepted, unlocking connector...")
-                                              ).ToJSON(CustomCommandResponseSerializer, CustomDisplayTextSerializer)
-                                          ));
-
-               });
 
         #endregion
 

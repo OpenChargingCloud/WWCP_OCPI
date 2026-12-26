@@ -951,21 +951,26 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
 
         private PatchResult<JObject> TryPrivatePatch(JObject  JSON,
                                                      JObject  Patch,
-                                                     EventTracking_Id  EventTrackingId)
+                                                     EventTracking_Id  EventTrackingId,
+                                                     Boolean           WithinTheSession   = false)
         {
+
+            // Whose session it is, and which, is not patched - but its "cdr_token"
+            // has a country code and a party identification as well: a change of
+            // that one was dropped, and answered as if it had been made.
 
             foreach (var property in Patch)
             {
 
-                if      (property.Key == "country_code")
+                if      (!WithinTheSession && property.Key == "country_code")
                     return PatchResult<JObject>.Failed(EventTrackingId, JSON,
                                                        "Patching the 'country code' of a charging session is not allowed!");
 
-                else if (property.Key == "party_id")
+                else if (!WithinTheSession && property.Key == "party_id")
                     return PatchResult<JObject>.Failed(EventTrackingId, JSON,
                                                        "Patching the 'party identification' of a charging session is not allowed!");
 
-                else if (property.Key == "id")
+                else if (!WithinTheSession && property.Key == "id")
                     return PatchResult<JObject>.Failed(EventTrackingId, JSON,
                                                        "Patching the 'identification' of a charging session is not allowed!");
 
@@ -983,7 +988,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
 
                             //ToDo: Perhaps use a more generic JSON patch here!
                             // PatchObject.Apply(ToJSON(), EVSEPatch),
-                            var patchResult = TryPrivatePatch(oldSubObject, subObject, EventTrackingId);
+                            var patchResult = TryPrivatePatch(oldSubObject, subObject, EventTrackingId, true);
 
                             if (patchResult.IsSuccess)
                                 JSON[property.Key] = patchResult.PatchedData;
@@ -1047,6 +1052,30 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                                                        "The 'lastUpdated' timestamp of the charging session patch must be newer then the timestamp of the existing charging session!");
                 }
 
+
+                // Charging periods are added to those there are, as OCPI has it: "this
+                // SHALL be processed as a request to add all the ChargingPeriod objects
+                // to the existing Session object". They replaced them. One that is there
+                // already is not added again, as a patch may be sent twice.
+                if (SessionPatch["charging_periods"] is JArray moreChargingPeriods)
+                {
+
+                    var allChargingPeriods = new JArray(ChargingPeriods.Select(chargingPeriod => chargingPeriod.ToJSON()));
+
+                    foreach (var moreChargingPeriod in moreChargingPeriods)
+                    {
+                        if (moreChargingPeriod is not JObject chargingPeriodJSON ||
+                            !ChargingPeriod.TryParse(chargingPeriodJSON, out var chargingPeriod, out _) ||
+                            !ChargingPeriods.Contains(chargingPeriod))
+                        {
+                            allChargingPeriods.Add(moreChargingPeriod.DeepClone());
+                        }
+                    }
+
+                    SessionPatch                      = (JObject) SessionPatch.DeepClone();
+                    SessionPatch["charging_periods"]  = allChargingPeriods;
+
+                }
 
                 var patchResult = TryPrivatePatch(ToJSON(), SessionPatch, EventTrackingId);
 
