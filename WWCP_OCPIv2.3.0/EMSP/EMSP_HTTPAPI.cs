@@ -3816,7 +3816,10 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// Return an enumeration of all EMSP2CPO clients.
         /// </summary>
         public IEnumerable<EMSP2CPO_HTTPClient> EMSP2CPOClients
-            => emsp2cpoClients.Values;
+            => emsp2cpoClients.Values.
+                   Select(client => GetCPOClient(client.RemoteParty.Id)).
+                   Where (client => client is not null).
+                   Select(client => client!);
 
 
         #region GetCPOClient(CountryCode, PartyId, Description = null, AllowCachedClients = true)
@@ -3832,43 +3835,14 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                                             Party_Id     PartyId,
                                             I18NString?  Description          = null,
                                             Boolean      AllowCachedClients   = true)
-        {
 
-            var cpoId          = CPO_Id.        From(CountryCode, PartyId);
-            var remotePartyId  = RemoteParty_Id.From(cpoId);
-
-            if (AllowCachedClients &&
-                emsp2cpoClients.TryGetValue(cpoId, out var cachedEMSP2CPOClient))
-            {
-                return cachedEMSP2CPOClient;
-            }
-
-            if (CommonAPI.TryGetRemoteParty(remotePartyId, out var remoteParty) &&
-                remoteParty?.RemoteAccessInfos?.Any() == true)
-            {
-
-                var emspClient = new EMSP2CPO_HTTPClient(
-                                     this,
-                                     remoteParty,
-                                     null,
-                                     Description ?? CommonAPI.BaseAPI.ClientConfigurations.Description?.Invoke(remotePartyId),
-                                     null,
-                                     CommonAPI.BaseAPI.ClientConfigurations.DisableLogging?.Invoke(remotePartyId),
-                                     CommonAPI.BaseAPI.ClientConfigurations.LoggingPath?.   Invoke(remotePartyId),
-                                     CommonAPI.BaseAPI.ClientConfigurations.LoggingContext?.Invoke(remotePartyId),
-                                     CommonAPI.BaseAPI.ClientConfigurations.LogfileCreator,
-                                     CommonAPI.HTTPBaseAPI.HTTPServer.DNSClient
-                                 );
-
-                emsp2cpoClients.TryAdd(cpoId, emspClient);
-
-                return emspClient;
-
-            }
-
-            return null;
-
-        }
+            => GetCPOClient(
+                   RemoteParty_Id.From(
+                       CPO_Id.From(CountryCode, PartyId)
+                   ),
+                   Description,
+                   AllowCachedClients
+               );
 
         #endregion
 
@@ -3888,7 +3862,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             var cpoId = CPO_Id.From(RemoteParty.Id);
 
             if (AllowCachedClients &&
-                emsp2cpoClients.TryGetValue(cpoId, out var cachedEMSP2CPOClient))
+                emsp2cpoClients.TryGetFor(RemoteParty, cpoId, out var cachedEMSP2CPOClient))
             {
                 return cachedEMSP2CPOClient;
             }
@@ -3909,7 +3883,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                                      CommonAPI.HTTPBaseAPI.HTTPServer.DNSClient
                                  );
 
-                emsp2cpoClients.TryAdd(cpoId, emspClient);
+                emsp2cpoClients.Keep(cpoId, emspClient);
 
                 return emspClient;
 
@@ -3934,36 +3908,15 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                                             Boolean         AllowCachedClients   = true)
         {
 
-            var cpoId = CPO_Id.From(RemotePartyId);
+            if (CommonAPI.TryGetRemoteParty(RemotePartyId, out var remoteParty))
+                return GetCPOClient(
+                           remoteParty,
+                           Description,
+                           AllowCachedClients
+                       );
 
-            if (AllowCachedClients &&
-                emsp2cpoClients.TryGetValue(cpoId, out var cachedEMSP2CPOClient))
-            {
-                return cachedEMSP2CPOClient;
-            }
-
-            if (CommonAPI.TryGetRemoteParty(RemotePartyId, out var remoteParty) &&
-                remoteParty?.RemoteAccessInfos?.Any() == true)
-            {
-
-                var emspClient = new EMSP2CPO_HTTPClient(
-                                     this,
-                                     remoteParty,
-                                     null,
-                                     Description ?? CommonAPI.BaseAPI.ClientConfigurations.Description?.Invoke(RemotePartyId),
-                                     null,
-                                     CommonAPI.BaseAPI.ClientConfigurations.DisableLogging?.Invoke(RemotePartyId),
-                                     CommonAPI.BaseAPI.ClientConfigurations.LoggingPath?.   Invoke(RemotePartyId),
-                                     CommonAPI.BaseAPI.ClientConfigurations.LoggingContext?.Invoke(RemotePartyId),
-                                     CommonAPI.BaseAPI.ClientConfigurations.LogfileCreator,
-                                     CommonAPI.HTTPBaseAPI.HTTPServer.DNSClient
-                                 );
-
-                emsp2cpoClients.TryAdd(cpoId, emspClient);
-
-                return emspClient;
-
-            }
+            // Removed: it is called no more.
+            emsp2cpoClients.TryRemove(CPO_Id.From(RemotePartyId), out _);
 
             return null;
 
