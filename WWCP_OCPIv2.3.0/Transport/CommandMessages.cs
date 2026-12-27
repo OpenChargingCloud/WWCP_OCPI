@@ -139,21 +139,27 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
         /// <param name="Destination">The CPO, as the line names it.</param>
         /// <param name="Command">The command, with its id.</param>
+        /// <param name="CustomStartSessionCommandSerializer">What else is said beside the command.</param>
+        /// <param name="CustomTokenSerializer">What else is said of the token.</param>
+        /// <param name="CustomEnergyContractSerializer">What else is said of its energy contract.</param>
         /// <param name="RequestTimeout">How long the CPO is given to answer.</param>
         /// <param name="EventTrackingId">An event tracking identification.</param>
         /// <param name="CancellationToken">A token to cancel the request.</param>
-        public static Task<OCPIMessageResult<CommandResponse>> SendStartSession(this OCPIMessaging   Messaging,
-                                                                                NetworkingNode_Id    Destination,
-                                                                                StartSessionCommand  Command,
-                                                                                TimeSpan?            RequestTimeout      = null,
-                                                                                EventTracking_Id?    EventTrackingId     = null,
-                                                                                CancellationToken    CancellationToken   = default)
+        public static Task<OCPIMessageResult<CommandResponse>> SendStartSession(this OCPIMessaging                                     Messaging,
+                                                                                NetworkingNode_Id                                      Destination,
+                                                                                StartSessionCommand                                    Command,
+                                                                                CustomJObjectSerializerDelegate<StartSessionCommand>?  CustomStartSessionCommandSerializer   = null,
+                                                                                CustomJObjectSerializerDelegate<Token>?                CustomTokenSerializer                 = null,
+                                                                                CustomJObjectSerializerDelegate<EnergyContract>?       CustomEnergyContractSerializer        = null,
+                                                                                TimeSpan?                                              RequestTimeout                        = null,
+                                                                                EventTracking_Id?                                      EventTrackingId                       = null,
+                                                                                CancellationToken                                      CancellationToken                     = default)
 
             => Messaging.SendCommand(
                    Destination,
                    StartSession,
                    Command,
-                   Command.ToJSON(),
+                   Command.ToJSON(CustomStartSessionCommandSerializer, CustomTokenSerializer, CustomEnergyContractSerializer),
                    RequestTimeout,
                    EventTrackingId,
                    CancellationToken
@@ -171,21 +177,23 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
         /// <param name="Destination">The CPO, as the line names it.</param>
         /// <param name="Command">The command, with its id.</param>
+        /// <param name="CustomStopSessionCommandSerializer">What else is said beside the command.</param>
         /// <param name="RequestTimeout">How long the CPO is given to answer.</param>
         /// <param name="EventTrackingId">An event tracking identification.</param>
         /// <param name="CancellationToken">A token to cancel the request.</param>
-        public static Task<OCPIMessageResult<CommandResponse>> SendStopSession(this OCPIMessaging  Messaging,
-                                                                               NetworkingNode_Id   Destination,
-                                                                               StopSessionCommand  Command,
-                                                                               TimeSpan?           RequestTimeout      = null,
-                                                                               EventTracking_Id?   EventTrackingId     = null,
-                                                                               CancellationToken   CancellationToken   = default)
+        public static Task<OCPIMessageResult<CommandResponse>> SendStopSession(this OCPIMessaging                                    Messaging,
+                                                                               NetworkingNode_Id                                     Destination,
+                                                                               StopSessionCommand                                    Command,
+                                                                               CustomJObjectSerializerDelegate<StopSessionCommand>?  CustomStopSessionCommandSerializer   = null,
+                                                                               TimeSpan?                                             RequestTimeout                       = null,
+                                                                               EventTracking_Id?                                     EventTrackingId                      = null,
+                                                                               CancellationToken                                     CancellationToken                    = default)
 
             => Messaging.SendCommand(
                    Destination,
                    StopSession,
                    Command,
-                   Command.ToJSON(),
+                   Command.ToJSON(CustomStopSessionCommandSerializer),
                    RequestTimeout,
                    EventTrackingId,
                    CancellationToken
@@ -203,21 +211,27 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
         /// <param name="Destination">The CPO, as the line names it.</param>
         /// <param name="Command">The command, with its id.</param>
+        /// <param name="CustomReserveNowCommandSerializer">What else is said beside the command.</param>
+        /// <param name="CustomTokenSerializer">What else is said of the token.</param>
+        /// <param name="CustomEnergyContractSerializer">What else is said of its energy contract.</param>
         /// <param name="RequestTimeout">How long the CPO is given to answer.</param>
         /// <param name="EventTrackingId">An event tracking identification.</param>
         /// <param name="CancellationToken">A token to cancel the request.</param>
-        public static Task<OCPIMessageResult<CommandResponse>> SendReserveNow(this OCPIMessaging  Messaging,
-                                                                              NetworkingNode_Id   Destination,
-                                                                              ReserveNowCommand   Command,
-                                                                              TimeSpan?           RequestTimeout      = null,
-                                                                              EventTracking_Id?   EventTrackingId     = null,
-                                                                              CancellationToken   CancellationToken   = default)
+        public static Task<OCPIMessageResult<CommandResponse>> SendReserveNow(this OCPIMessaging                                   Messaging,
+                                                                              NetworkingNode_Id                                    Destination,
+                                                                              ReserveNowCommand                                    Command,
+                                                                              CustomJObjectSerializerDelegate<ReserveNowCommand>?  CustomReserveNowCommandSerializer   = null,
+                                                                              CustomJObjectSerializerDelegate<Token>?              CustomTokenSerializer               = null,
+                                                                              CustomJObjectSerializerDelegate<EnergyContract>?     CustomEnergyContractSerializer      = null,
+                                                                              TimeSpan?                                            RequestTimeout                      = null,
+                                                                              EventTracking_Id?                                    EventTrackingId                     = null,
+                                                                              CancellationToken                                    CancellationToken                   = default)
 
             => Messaging.SendCommand(
                    Destination,
                    ReserveNow,
                    Command,
-                   Command.ToJSON(),
+                   Command.ToJSON(CustomReserveNowCommandSerializer, CustomTokenSerializer, CustomEnergyContractSerializer),
                    RequestTimeout,
                    EventTrackingId,
                    CancellationToken
@@ -235,21 +249,23 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
         /// <param name="Destination">The CPO, as the line names it.</param>
         /// <param name="Command">The command, with its id.</param>
+        /// <param name="CustomCancelReservationCommandSerializer">What else is said beside the command.</param>
         /// <param name="RequestTimeout">How long the CPO is given to answer.</param>
         /// <param name="EventTrackingId">An event tracking identification.</param>
         /// <param name="CancellationToken">A token to cancel the request.</param>
-        public static Task<OCPIMessageResult<CommandResponse>> SendCancelReservation(this OCPIMessaging        Messaging,
-                                                                                     NetworkingNode_Id         Destination,
-                                                                                     CancelReservationCommand  Command,
-                                                                                     TimeSpan?                 RequestTimeout      = null,
-                                                                                     EventTracking_Id?         EventTrackingId     = null,
-                                                                                     CancellationToken         CancellationToken   = default)
+        public static Task<OCPIMessageResult<CommandResponse>> SendCancelReservation(this OCPIMessaging                                          Messaging,
+                                                                                     NetworkingNode_Id                                           Destination,
+                                                                                     CancelReservationCommand                                    Command,
+                                                                                     CustomJObjectSerializerDelegate<CancelReservationCommand>?  CustomCancelReservationCommandSerializer   = null,
+                                                                                     TimeSpan?                                                   RequestTimeout                             = null,
+                                                                                     EventTracking_Id?                                           EventTrackingId                            = null,
+                                                                                     CancellationToken                                           CancellationToken                          = default)
 
             => Messaging.SendCommand(
                    Destination,
                    CancelReservation,
                    Command,
-                   Command.ToJSON(),
+                   Command.ToJSON(CustomCancelReservationCommandSerializer),
                    RequestTimeout,
                    EventTrackingId,
                    CancellationToken
@@ -267,21 +283,23 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
         /// <param name="Destination">The CPO, as the line names it.</param>
         /// <param name="Command">The command, with its id.</param>
+        /// <param name="CustomUnlockConnectorCommandSerializer">What else is said beside the command.</param>
         /// <param name="RequestTimeout">How long the CPO is given to answer.</param>
         /// <param name="EventTrackingId">An event tracking identification.</param>
         /// <param name="CancellationToken">A token to cancel the request.</param>
-        public static Task<OCPIMessageResult<CommandResponse>> SendUnlockConnector(this OCPIMessaging      Messaging,
-                                                                                   NetworkingNode_Id       Destination,
-                                                                                   UnlockConnectorCommand  Command,
-                                                                                   TimeSpan?               RequestTimeout      = null,
-                                                                                   EventTracking_Id?       EventTrackingId     = null,
-                                                                                   CancellationToken       CancellationToken   = default)
+        public static Task<OCPIMessageResult<CommandResponse>> SendUnlockConnector(this OCPIMessaging                                        Messaging,
+                                                                                   NetworkingNode_Id                                         Destination,
+                                                                                   UnlockConnectorCommand                                    Command,
+                                                                                   CustomJObjectSerializerDelegate<UnlockConnectorCommand>?  CustomUnlockConnectorCommandSerializer   = null,
+                                                                                   TimeSpan?                                                 RequestTimeout                           = null,
+                                                                                   EventTracking_Id?                                         EventTrackingId                          = null,
+                                                                                   CancellationToken                                         CancellationToken                        = default)
 
             => Messaging.SendCommand(
                    Destination,
                    UnlockConnector,
                    Command,
-                   Command.ToJSON(),
+                   Command.ToJSON(CustomUnlockConnectorCommandSerializer),
                    RequestTimeout,
                    EventTrackingId,
                    CancellationToken

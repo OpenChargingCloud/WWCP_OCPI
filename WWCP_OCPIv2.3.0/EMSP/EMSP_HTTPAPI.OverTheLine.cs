@@ -753,6 +753,9 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    command => Messaging.SendStartSession(
                                   Destination,
                                   command,
+                                  CommonAPI.CustomStartSessionCommandSerializer,
+                                  CommonAPI.CustomTokenSerializer,
+                                  CommonAPI.CustomEnergyContractSerializer,
                                   EventTrackingId:    EventTrackingId,
                                   CancellationToken:  CancellationToken
                               )
@@ -793,6 +796,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    command => Messaging.SendStopSession(
                                   Destination,
                                   command,
+                                  CommonAPI.CustomStopSessionCommandSerializer,
                                   EventTrackingId:    EventTrackingId,
                                   CancellationToken:  CancellationToken
                               )
@@ -848,6 +852,9 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    command => Messaging.SendReserveNow(
                                   Destination,
                                   command,
+                                  CommonAPI.CustomReserveNowCommandSerializer,
+                                  CommonAPI.CustomTokenSerializer,
+                                  CommonAPI.CustomEnergyContractSerializer,
                                   EventTrackingId:    EventTrackingId,
                                   CancellationToken:  CancellationToken
                               )
@@ -888,6 +895,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    command => Messaging.SendCancelReservation(
                                   Destination,
                                   command,
+                                  CommonAPI.CustomCancelReservationCommandSerializer,
                                   EventTrackingId:    EventTrackingId,
                                   CancellationToken:  CancellationToken
                               )
@@ -934,6 +942,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    command => Messaging.SendUnlockConnector(
                                   Destination,
                                   command,
+                                  CommonAPI.CustomUnlockConnectorCommandSerializer,
                                   EventTrackingId:    EventTrackingId,
                                   CancellationToken:  CancellationToken
                               )
