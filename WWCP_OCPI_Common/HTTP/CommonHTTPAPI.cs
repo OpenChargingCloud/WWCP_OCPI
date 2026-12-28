@@ -34,6 +34,8 @@ using org.GraphDefined.Vanaheimr.Illias.Logging;
 using org.GraphDefined.Vanaheimr.Hermod.Mail;
 using org.GraphDefined.Vanaheimr.Hermod.SMTP;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
+using org.GraphDefined.Vanaheimr.TOTP;
+using TOTPGenerator = org.GraphDefined.Vanaheimr.Hermod.TOTPGenerator;
 
 #endregion
 
