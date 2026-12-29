@@ -860,7 +860,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.WebAPI
                 if (UseHTTPSSE)
                     CommonAPI.HTTPBaseAPI.MapJSONEventSource(
                         DebugLog,
-                        CommonWebAPI.OverlayURLPathPrefix.Value + Version.String + "debugLog"
+                        CommonWebAPI.OverlayURLPathPrefix.Value + Version.String + "debugLog",
+                        RequireAuthentication:  true
                     );
 
                 #endregion
