@@ -4704,6 +4704,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.CPO.HTTP
         /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
         /// <param name="RequestTimeout">An optional timeout for this request.</param>
         /// <param name="CancellationToken">An optional cancellation token to cancel this request.</param>
+        /// <param name="Beside">What goes beside the location reference, in the same JSON object: fields OCPI does not know. Nothing without a location reference.</param>
         public async Task<OCPIResponse<AuthorizationInfo>>
 
             PostToken(Token_Id            TokenId,
@@ -4719,7 +4720,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.CPO.HTTP
                       DateTimeOffset?     RequestTimestamp    = null,
                       EventTracking_Id?   EventTrackingId     = null,
                       TimeSpan?           RequestTimeout      = null,
-                      CancellationToken   CancellationToken   = default)
+                      CancellationToken   CancellationToken   = default,
+                      JObject?            Beside              = null)
 
         {
 
@@ -4807,8 +4809,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.CPO.HTTP
 
                                                                             if (LocationReference.HasValue)
                                                                             {
-                                                                                requestBuilder.Content     = LocationReference.Value.ToJSON(
-                                                                                                                 CustomLocationReferenceSerializer
+                                                                                requestBuilder.Content     = BesideLocationReference.With(
+                                                                                                                 LocationReference.Value.ToJSON(CustomLocationReferenceSerializer),
+                                                                                                                 Beside
                                                                                                              ).ToUTF8Bytes(JSONFormatting);
                                                                                 requestBuilder.ContentType = HTTPContentType.Application.JSON_UTF8;
                                                                             }

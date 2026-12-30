@@ -4518,6 +4518,40 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         public event OnLocalTokenAuthorizationDelegate? OnLocalTokenAuthorization;
 
 
+        /// <summary>
+        /// What this EMSP answers to a real-time authorization of a token that is
+        /// none of its tokens: null where it does not know it either, or the
+        /// answer.
+        /// </summary>
+        /// <param name="From">The CPO asking, as its access token or its line proves it - or null where that does not tell one CPO, or the request names another.</param>
+        /// <param name="To">The party of this EMSP asked.</param>
+        /// <param name="TokenId">The token.</param>
+        /// <param name="TokenType">The type of the token.</param>
+        /// <param name="LocationReference">Where the CPO wants to charge, as it says it - neither the location nor its EVSEs were looked up -, or null where it did not say.</param>
+        /// <param name="Beside">What the CPO sent beside the location reference, or null.</param>
+        /// <param name="CancellationToken">A token to cancel the authorization.</param>
+        public delegate Task<TokenAuthorization?> OnUnknownTokenAuthorizationDelegate(Party_Idv3?         From,
+                                                                                      Party_Idv3          To,
+                                                                                      Token_Id            TokenId,
+                                                                                      TokenType           TokenType,
+                                                                                      LocationReference?  LocationReference,
+                                                                                      JObject?            Beside,
+                                                                                      CancellationToken   CancellationToken);
+
+        /// <summary>
+        /// Who else may know a token that is none of the tokens of this EMSP,
+        /// where nobody subscribed to OnRFIDAuthToken answers instead.
+        /// </summary>
+        /// <remarks>
+        /// For what is no token of the tokens module, and was never pushed to
+        /// anybody: a charging ticket shown at a station, say, with the ticket
+        /// itself beside the location reference. The first that answers anything
+        /// but null decides; one that throws allows nothing. Where all answer
+        /// null, the token is unknown, as it is without them.
+        /// </remarks>
+        public event OnUnknownTokenAuthorizationDelegate? OnUnknownTokenAuthorization;
+
+
         #region TokenAuthorization
 
         /// <summary>
@@ -4532,6 +4566,55 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
         #endregion
 
+        #region (private) AuthorizationOfAnUnknownToken(From, To, CPOs, TokenId, TokenType, LocationReference, Beside, CancellationToken)
+
+        /// <summary>
+        /// What the subscribers of OnUnknownTokenAuthorization say of a token
+        /// that is none of the tokens of this EMSP - or null, where it is one,
+        /// or none of them knows it either.
+        /// </summary>
+        private async Task<TokenAuthorization?> AuthorizationOfAnUnknownToken(Party_Idv3?         From,
+                                                                              Party_Idv3          To,
+                                                                              Party_Idv3[]        CPOs,
+                                                                              Token_Id            TokenId,
+                                                                              TokenType           TokenType,
+                                                                              LocationReference?  LocationReference,
+                                                                              JObject?            Beside,
+                                                                              CancellationToken   CancellationToken)
+        {
+
+            if (OnUnknownTokenAuthorization is not OnUnknownTokenAuthorizationDelegate whoMayKnow ||
+                (CommonAPI.TryGetTokenStatus(To, TokenId, out var tokenStatus) && tokenStatus.Token.Type == TokenType))
+            {
+                return null;
+            }
+
+            // Only who the CPO is proven to be, never merely who it says it is.
+            Party_Idv3? from = From.HasValue
+                                   ? CPOs.Contains(From.Value) ? From    : null
+                                   : CPOs.Length == 1          ? CPOs[0] : null;
+
+            foreach (var ask in whoMayKnow.GetInvocationList().Cast<OnUnknownTokenAuthorizationDelegate>())
+            {
+                try
+                {
+
+                    if (await ask(from, To, TokenId, TokenType, LocationReference, Beside, CancellationToken) is TokenAuthorization known)
+                        return known;
+
+                }
+                catch (Exception)
+                {
+                    return new TokenAuthorization(new AuthorizationInfo(AllowedType.NOT_ALLOWED), null);
+                }
+            }
+
+            return null;
+
+        }
+
+        #endregion
+
         #region AuthorizeToken(RemotePartyId, From, To, CPOs, TokenId, RequestedTokenType, LocationReference, EventTrackingId, CancellationToken)
 
         /// <summary>
@@ -4540,7 +4623,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         /// module, or as the message AuthorizeToken over a line of OCPI - with
         /// the events OnPostTokenRequest and OnPostTokenResponse, the delegate
         /// OnRFIDAuthToken, or the tokens of this EMSP and the filters
-        /// OnLocalTokenAuthorization.
+        /// OnLocalTokenAuthorization - and OnUnknownTokenAuthorization, where
+        /// it is none of its tokens.
         /// </summary>
         /// <param name="RemotePartyId">The remote party asking.</param>
         /// <param name="From">The CPO asking, where it says so.</param>
@@ -4551,6 +4635,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         /// <param name="LocationReference">Where the CPO wants to charge, where it says so.</param>
         /// <param name="EventTrackingId">An event tracking identification.</param>
         /// <param name="CancellationToken">A token to cancel the authorization.</param>
+        /// <param name="Beside">What the CPO sent beside the location reference, or null.</param>
         public async Task<TokenAuthorization> AuthorizeToken(RemoteParty_Id           RemotePartyId,
                                                              Party_Idv3?              From,
                                                              Party_Idv3?              To,
@@ -4559,7 +4644,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                                              TokenType                RequestedTokenType,
                                                              LocationReference?       LocationReference,
                                                              EventTracking_Id         EventTrackingId,
-                                                             CancellationToken        CancellationToken)
+                                                             CancellationToken        CancellationToken,
+                                                             JObject?                 Beside   = null)
         {
 
             var cpos               = CPOs.ToArray();
@@ -4641,6 +4727,29 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                         );
 
                 }
+
+            }
+
+            #endregion
+
+            #region ...or whoever knows a token that is none of the tokens of this EMSP
+
+            else if (await AuthorizationOfAnUnknownToken(
+                               From,
+                               To ?? CommonAPI.DefaultPartyId,
+                               cpos,
+                               TokenId,
+                               RequestedTokenType,
+                               locationReference,
+                               Beside,
+                               CancellationToken
+                           ) is TokenAuthorization known)
+            {
+
+                if (known.AuthorizationInfo is null || known.InvalidParameters is not null)
+                    return known;
+
+                authorizationInfo = known.AuthorizationInfo;
 
             }
 
@@ -5002,11 +5111,15 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
 
             }
 
+            // Only what is allowed has a reference: a CPO is to name it in the
+            // session and the charge detail record.
             var authorizationInfo2 = new AuthorizationInfo(
                                          authorizationInfo.Allowed,
                                          authorizationInfo.Token,
                                          authorizationInfo.Location,
-                                         authorizationInfo.AuthorizationReference ?? AuthorizationReference.NewRandom(),
+                                         authorizationInfo.Allowed == AllowedType.ALLOWED
+                                             ? authorizationInfo.AuthorizationReference ?? AuthorizationReference.NewRandom()
+                                             : null,
                                          authorizationInfo.Info                   ?? new DisplayText(
                                                                                          authorizationInfo.Token?.UILanguage ?? Languages.en,
                                                                                          responseText
@@ -5100,7 +5213,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                                  authorizeToken.TokenType,
                                                  authorizeToken.LocationReference,
                                                  request.EventTrackingId,
-                                                 cancellationToken
+                                                 cancellationToken,
+                                                 authorizeToken.Beside
                                              ).ConfigureAwait(false);
 
                    if (authorization.AuthorizationInfo is null)
@@ -15582,7 +15696,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                                   requestedTokenType,
                                                   locationReference,
                                                   request.HTTPRequest.EventTrackingId,
-                                                  request.HTTPRequest.CancellationToken
+                                                  request.HTTPRequest.CancellationToken,
+                                                  BesideLocationReference.Of(locationReferenceJSON)
                                               );
 
                     #region An unknown token

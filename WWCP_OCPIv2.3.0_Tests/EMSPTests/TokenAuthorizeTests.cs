@@ -19,6 +19,8 @@
 
 using NUnit.Framework;
 
+using Newtonsoft.Json.Linq;
+
 using cloud.charging.open.protocols.OCPI;
 
 #endregion
@@ -178,6 +180,29 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.EMSPTests
 
         #endregion
 
+        #region OnlyWhatIsAllowedHasAReference(Status)
+
+        /// <summary>
+        /// An authorization has a reference, which the CPO names in the session
+        /// and the charge detail record. A refusal has none.
+        /// </summary>
+        [TestCase("ALLOWED")]
+        [TestCase("BLOCKED")]
+        [TestCase("NOT_ALLOWED")]
+        public async Task OnlyWhatIsAllowedHasAReference(String Status)
+        {
+
+            var response = await Authorize(TokenType.RFID, Status: AllowedType.Parse(Status));
+
+            Assert.Multiple(() => {
+                Assert.That(response.Data?.Allowed,                          Is.EqualTo(AllowedType.Parse(Status)), response.StatusMessage);
+                Assert.That(response.Data?.AuthorizationReference.HasValue,  Is.EqualTo(Status == "ALLOWED"));
+            });
+
+        }
+
+        #endregion
+
         #region AFilterThatFailsAllowsNothing()
 
         /// <summary>
@@ -191,6 +216,152 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.EMSPTests
                                            Filter: (from, to, tokenStatus, location, cancellationToken) => throw new InvalidOperationException("The filter's own store is down."));
 
             Assert.That(response.Data?.Allowed, Is.EqualTo(AllowedType.NOT_ALLOWED), response.StatusMessage);
+
+        }
+
+        #endregion
+
+        #region ATokenOfNobodyIsAnsweredByWhoKnowsIt()
+
+        /// <summary>
+        /// A token that is none of EMSP #1's is asked of whoever may know it,
+        /// with who asks, where, and what the CPO sent beside the location -
+        /// the location reference itself is not overwritten by it.
+        /// </summary>
+        [Test]
+        public async Task ATokenOfNobodyIsAnsweredByWhoKnowsIt()
+        {
+
+            Party_Idv3?         askedBy    = null;
+            LocationReference?  askedAt    = null;
+            JObject?            askedWith  = null;
+
+            var response = await AuthorizeUnknown(
+                                     (from, to, token, type, location, beside, cancellationToken) => {
+                                         askedBy    = from;
+                                         askedAt    = location;
+                                         askedWith  = beside;
+                                         return Task.FromResult<EMSP_HTTPAPI.TokenAuthorization?>(
+                                                    new EMSP_HTTPAPI.TokenAuthorization(
+                                                        new AuthorizationInfo(
+                                                            AllowedType.ALLOWED,
+                                                            Location:                location,
+                                                            AuthorizationReference:  AuthorizationReference.Parse("ref-1")
+                                                        ),
+                                                        null
+                                                    )
+                                                );
+                                     },
+                                     Beside: new JObject(
+                                                 new JProperty("charging_ticket",  "dGlja2V0"),
+                                                 new JProperty("location_id",      "ANOTHER")
+                                             )
+                                 );
+
+            Assert.Multiple(() => {
+                Assert.That(response.StatusCode.Value,                             Is.EqualTo(1000), response.StatusMessage);
+                Assert.That(response.Data?.Allowed,                                Is.EqualTo(AllowedType.ALLOWED));
+                Assert.That(response.Data?.AuthorizationReference?.ToString(),     Is.EqualTo("ref-1"));
+                Assert.That(askedBy,                                               Is.Not.Null, "Who asks was not told.");
+                Assert.That(askedAt?.LocationId.ToString(),                        Is.EqualTo("LOC-1"));
+                Assert.That(askedWith?.Properties().Select(field => field.Name),   Is.EqualTo(new[] { "charging_ticket" }));
+                Assert.That(askedWith?.Value<String>("charging_ticket"),           Is.EqualTo("dGlja2V0"));
+            });
+
+        }
+
+        #endregion
+
+        #region ATokenNobodyKnowsStaysUnknown()
+
+        /// <summary>
+        /// Where nobody else knows the token, it is unknown.
+        /// </summary>
+        [Test]
+        public async Task ATokenNobodyKnowsStaysUnknown()
+        {
+
+            var response = await AuthorizeUnknown((from, to, token, type, location, beside, cancellationToken)
+                                                      => Task.FromResult<EMSP_HTTPAPI.TokenAuthorization?>(null));
+
+            Assert.Multiple(() => {
+                Assert.That(response.HTTPResponse?.HTTPStatusCode.Code,  Is.EqualTo(404));
+                Assert.That(response.StatusMessage,                      Is.EqualTo("Unknown token!"));
+            });
+
+        }
+
+        #endregion
+
+        #region WhoFailsToKnowATokenAllowsNothing()
+
+        /// <summary>
+        /// Whoever is asked for a token and throws allows nothing.
+        /// </summary>
+        [Test]
+        public async Task WhoFailsToKnowATokenAllowsNothing()
+        {
+
+            var response = await AuthorizeUnknown((from, to, token, type, location, beside, cancellationToken)
+                                                      => throw new InvalidOperationException("Its own store is down."));
+
+            Assert.That(response.Data?.Allowed, Is.EqualTo(AllowedType.NOT_ALLOWED), response.StatusMessage);
+
+        }
+
+        #endregion
+
+        #region ATokenOfTheEMSPIsAskedOfNobodyElse()
+
+        /// <summary>
+        /// A token EMSP #1 has is answered by EMSP #1: nobody else is asked.
+        /// </summary>
+        [Test]
+        public async Task ATokenOfTheEMSPIsAskedOfNobodyElse()
+        {
+
+            var asked = false;
+
+            emsp1EMSPAPI!.OnUnknownTokenAuthorization += (from, to, token, type, location, beside, cancellationToken) => {
+                asked = true;
+                return Task.FromResult<EMSP_HTTPAPI.TokenAuthorization?>(null);
+            };
+
+            var response = await Authorize(TokenType.RFID, Status: AllowedType.BLOCKED);
+
+            Assert.Multiple(() => {
+                Assert.That(response.Data?.Allowed,  Is.EqualTo(AllowedType.BLOCKED));
+                Assert.That(asked,                   Is.False);
+            });
+
+        }
+
+        #endregion
+
+        #region TheMessageOverALineCarriesWhatIsBesideTheLocation()
+
+        /// <summary>
+        /// The message AuthorizeToken carries what is beside the location
+        /// reference as HTTP does, and nothing where nothing is.
+        /// </summary>
+        [Test]
+        public void TheMessageOverALineCarriesWhatIsBesideTheLocation()
+        {
+
+            var location  = new LocationReference(Location_Id.Parse("LOC-1"));
+            var with      = new AuthorizeTokenRequest(tokenId, TokenType.APP_USER, location, null, null, new JObject(new JProperty("charging_ticket", "dGlja2V0"))).ToJSON();
+            var without   = new AuthorizeTokenRequest(tokenId, TokenType.APP_USER, location, null, null).ToJSON();
+
+            Assert.Multiple(() => {
+
+                Assert.That(AuthorizeTokenRequest.TryParse(with,    out var one, out var error),   Is.True, error);
+                Assert.That(one?.LocationReference?.LocationId.ToString(),                         Is.EqualTo("LOC-1"));
+                Assert.That(one?.Beside?.ToString(Newtonsoft.Json.Formatting.None),                Is.EqualTo("{\"charging_ticket\":\"dGlja2V0\"}"));
+
+                Assert.That(AuthorizeTokenRequest.TryParse(without, out var two, out error),       Is.True, error);
+                Assert.That(two?.Beside,                                                           Is.Null);
+
+            });
 
         }
 
@@ -235,6 +406,36 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests.EMSPTests
             Assert.That(emsp, Is.Not.Null);
 
             return await emsp!.PostToken(tokenId, Type);
+
+        }
+
+        #endregion
+
+        #region (private) AuthorizeUnknown(WhoKnows, Beside = null)
+
+        /// <summary>
+        /// The CPO asks for a token EMSP #1 does not have, at a location, and
+        /// with something beside it.
+        /// </summary>
+        private async Task<OCPIResponse<AuthorizationInfo>> AuthorizeUnknown(EMSP_HTTPAPI.OnUnknownTokenAuthorizationDelegate  WhoKnows,
+                                                                             JObject?                                          Beside   = null)
+        {
+
+            emsp1EMSPAPI!.OnUnknownTokenAuthorization += WhoKnows;
+
+            var emsp = cpoCPOAPI?.GetEMSPClient(
+                           CountryCode: CountryCode.Parse("DE"),
+                           PartyId:     Party_Id.   Parse("GDF")
+                       );
+
+            Assert.That(emsp, Is.Not.Null);
+
+            return await emsp!.PostToken(
+                             Token_Id.Parse("0123456789abcdef0123456789abcdef"),
+                             TokenType.APP_USER,
+                             new LocationReference(Location_Id.Parse("LOC-1")),
+                             Beside: Beside
+                         );
 
         }
 

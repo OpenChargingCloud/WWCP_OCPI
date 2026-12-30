@@ -43,7 +43,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
     /// type, who asks and who is asked - the message says in its payload:
     /// "token_uid", "type", "from_country_code", "from_party_id",
     /// "to_country_code" and "to_party_id", as the routing headers of OCPI 2.2.1
-    /// name them, and "location" for the location reference of the body.
+    /// name them, and "location" for the location reference of the body - with
+    /// whatever the CPO sends beside it, see BesideLocationReference.
     /// </remarks>
     public static class TokenAuthorizationMessages
     {
@@ -82,6 +83,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
         /// <param name="RequestTimeout">How long the EMSP is given to answer.</param>
         /// <param name="EventTrackingId">An event tracking identification.</param>
         /// <param name="CancellationToken">A token to cancel the request.</param>
+        /// <param name="Beside">What goes beside the location reference: fields OCPI does not know.</param>
         public static async Task<OCPIMessageResult<AuthorizationInfo>> SendAuthorizeToken(this OCPIMessaging  Messaging,
                                                                                           NetworkingNode_Id   Destination,
                                                                                           Token_Id            TokenId,
@@ -91,7 +93,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                                                                           Party_Idv3?         To                  = null,
                                                                                           TimeSpan?           RequestTimeout      = null,
                                                                                           EventTracking_Id?   EventTrackingId     = null,
-                                                                                          CancellationToken   CancellationToken   = default)
+                                                                                          CancellationToken   CancellationToken   = default,
+                                                                                          JObject?            Beside              = null)
 
             => OCPIMessageResult<AuthorizationInfo>.Of(
                    await Messaging.SendRequest(
@@ -103,7 +106,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                                  TokenType ?? OCPI.TokenType.RFID,
                                  LocationReference,
                                  From,
-                                 To
+                                 To,
+                                 Beside
                              ).ToJSON(),
                              RequestTimeout,
                              EventTrackingId,
@@ -163,11 +167,13 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
     /// <param name="LocationReference">Where the CPO wants to charge, where it says so.</param>
     /// <param name="From">The CPO asking, where it says so.</param>
     /// <param name="To">The party of the EMSP asked, where the CPO says so.</param>
+    /// <param name="Beside">What the CPO sends beside the location reference, or null. Nothing is beside a location reference that is not there.</param>
     public sealed record AuthorizeTokenRequest(Token_Id            TokenId,
                                                TokenType           TokenType,
                                                LocationReference?  LocationReference,
                                                Party_Idv3?         From,
-                                               Party_Idv3?         To)
+                                               Party_Idv3?         To,
+                                               JObject?            Beside   = null)
     {
 
         #region ToJSON()
@@ -183,7 +189,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                          new JProperty("type",               TokenType.ToString()),
 
                    LocationReference.HasValue
-                       ? new JProperty("location",           LocationReference.Value.ToJSON())
+                       ? new JProperty("location",           BesideLocationReference.With(LocationReference.Value.ToJSON(), Beside))
                        : null,
 
                    From.HasValue
@@ -266,7 +272,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
                 return false;
             }
 
-            AuthorizeTokenRequest  = new AuthorizeTokenRequest(tokenId, tokenType, locationReference, from, to);
+            AuthorizeTokenRequest  = new AuthorizeTokenRequest(tokenId, tokenType, locationReference, from, to, BesideLocationReference.Of(JSON["location"] as JObject));
             ErrorResponse          = null;
             return true;
 
