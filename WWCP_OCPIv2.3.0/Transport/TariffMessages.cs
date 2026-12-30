@@ -218,7 +218,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetTariffs,
                    [ Role.EMSP, Role.PTP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    ObjectsQuery.TryParse,
                    OwnerOf:      null,
                    async (request, query, cancellationToken) => {
@@ -252,7 +251,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetTariff,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    TariffRequest.TryParse,
                    tariff => tariff.Party,
                    Handler
@@ -274,7 +272,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PutTariff,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    Tariff.TryParse,
                    tariff => Party_Idv3.From(tariff.CountryCode, tariff.PartyId),
                    Handler
@@ -297,7 +294,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    DeleteTariff,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    TariffRequest.TryParse,
                    tariff => tariff.Party,
                    Handler

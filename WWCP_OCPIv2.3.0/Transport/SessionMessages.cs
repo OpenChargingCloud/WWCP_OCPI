@@ -267,7 +267,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetSessions,
                    [ Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    ObjectsQuery.TryParse,
                    OwnerOf:      null,
                    async (request, query, cancellationToken) => {
@@ -304,7 +303,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetSession,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    SessionRequest.TryParse,
                    session => session.Party,
                    Handler
@@ -326,7 +324,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PutSession,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    Session.TryParse,
                    session => Party_Idv3.From(session.CountryCode, session.PartyId),
                    Handler
@@ -349,7 +346,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PatchSession,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    PatchSessionRequest.TryParse,
                    patch => patch.Party,
                    Handler
@@ -372,7 +368,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    SetChargingPreferences,
                    [ Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    SetChargingPreferencesRequest.TryParse,
                    preferences => preferences.Party,
                    Handler

@@ -469,7 +469,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetLocations,
                    [ Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    ObjectsQuery.TryParse,
                    OwnerOf:      null,
                    async (request, query, cancellationToken) => {
@@ -504,7 +503,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetLocation,
                    [ Role.CPO, Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    LocationRequest.TryParse,
                    location => location.Party,
                    Handler
@@ -527,7 +525,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetEVSE,
                    [ Role.CPO, Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    EVSERequest.TryParse,
                    evse => evse.Party,
                    Handler
@@ -550,7 +547,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetConnector,
                    [ Role.CPO, Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    ConnectorRequest.TryParse,
                    connector => connector.Party,
                    Handler
@@ -575,7 +571,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PutLocation,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    Location.TryParse,
                    location => Party_Idv3.From(location.CountryCode, location.PartyId),
                    Handler
@@ -599,7 +594,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PutEVSE,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    PutEVSERequest.TryParse,
                    evse => evse.Party,
                    Handler
@@ -623,7 +617,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PutConnector,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    PutConnectorRequest.TryParse,
                    connector => connector.Party,
                    Handler
@@ -648,7 +641,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PatchLocation,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    PatchLocationRequest.TryParse,
                    patch => patch.Party,
                    Handler
@@ -672,7 +664,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PatchEVSE,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    PatchEVSERequest.TryParse,
                    patch => patch.Party,
                    Handler
@@ -696,7 +687,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PatchConnector,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    PatchConnectorRequest.TryParse,
                    patch => patch.Party,
                    Handler

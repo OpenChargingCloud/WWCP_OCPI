@@ -183,7 +183,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetCDRs,
                    [ Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    ObjectsQuery.TryParse,
                    OwnerOf:      null,
                    async (request, query, cancellationToken) => {
@@ -217,7 +216,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetCDR,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    CDRRequest.TryParse,
                    cdr => cdr.Party,
                    Handler
@@ -240,7 +238,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PostCDR,
                    [ Role.CPO ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  false,
                    CDR.TryParse,
                    cdr => Party_Idv3.From(cdr.CountryCode, cdr.PartyId),
                    Handler

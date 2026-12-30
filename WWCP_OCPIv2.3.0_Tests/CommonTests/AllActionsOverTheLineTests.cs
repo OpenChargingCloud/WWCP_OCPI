@@ -818,14 +818,14 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests
 
         #endregion
 
-        #region NobodyKnown_ReadsNothing()
+        #region NobodyKnown_ReadsAndChangesNothing()
 
         /// <summary>
-        /// A line that says of no party: nothing is read over it, and no
-        /// command carried out.
+        /// A line that says of no party: nothing is read over it, nothing is
+        /// changed - it could be anybody's -, and no command carried out.
         /// </summary>
         [Test]
-        public async Task NobodyKnown_ReadsNothing()
+        public async Task NobodyKnown_ReadsAndChangesNothing()
         {
 
             cpoNode.  Messaging.PartyOf = null;
@@ -838,8 +838,12 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests
                                            "StartSession", "StopSession", "ReserveNow", "CancelReservation", "UnlockConnector" })
                 Refused(await emsp1Node.Messaging.SendRequest(cpoNodeId, "2.3.0", action, []));
 
-            foreach (var action in new[] { "GetTokens", "GetSession", "GetCDR", "GetTariff" })
+            foreach (var action in new[] { "GetTokens", "GetSession", "GetCDR", "GetTariff",
+                                           "PutLocation", "PutEVSE", "PutConnector", "PatchLocation", "PatchEVSE", "PatchConnector",
+                                           "PutSession", "PatchSession", "PostCDR", "PutTariff", "DeleteTariff" })
                 Refused(await cpoNode.Messaging.SendRequest(emsp1NodeId, "2.3.0", action, []));
+
+            Refused(await cpoNode.Messaging.SendPutLocation(emsp1NodeId, ALocation("LOC1", At(1))));
 
         }
 

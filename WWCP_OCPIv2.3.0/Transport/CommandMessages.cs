@@ -388,7 +388,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    StartSession,
                    [ Role.EMSP, Role.PTP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    (JObject json, [NotNullWhen(true)] out StartSessionCommand? data, [NotNullWhen(false)] out String? error)
                        => TryReadCommand(json, StartSessionCommand.TryParse, out data, out error),
                    OwnerOf:      null,
@@ -413,7 +412,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    StopSession,
                    [ Role.EMSP, Role.PTP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    (JObject json, [NotNullWhen(true)] out StopSessionCommand? data, [NotNullWhen(false)] out String? error)
                        => TryReadCommand(json, StopSessionCommand.TryParse, out data, out error),
                    OwnerOf:      null,
@@ -438,7 +436,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    ReserveNow,
                    [ Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    (JObject json, [NotNullWhen(true)] out ReserveNowCommand? data, [NotNullWhen(false)] out String? error)
                        => TryReadCommand(json, ReserveNowCommand.TryParse, out data, out error),
                    OwnerOf:      null,
@@ -463,7 +460,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    CancelReservation,
                    [ Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    (JObject json, [NotNullWhen(true)] out CancelReservationCommand? data, [NotNullWhen(false)] out String? error)
                        => TryReadCommand(json, CancelReservationCommand.TryParse, out data, out error),
                    OwnerOf:      null,
@@ -488,7 +484,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    UnlockConnector,
                    [ Role.EMSP ],
                    OwnedBy:      Role.CPO,
-                   MustBeKnown:  true,
                    (JObject json, [NotNullWhen(true)] out UnlockConnectorCommand? data, [NotNullWhen(false)] out String? error)
                        => TryReadCommand(json, UnlockConnectorCommand.TryParse, out data, out error),
                    OwnerOf:      null,

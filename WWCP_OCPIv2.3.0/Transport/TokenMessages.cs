@@ -222,7 +222,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetTokens,
                    [ Role.CPO ],
                    OwnedBy:      Role.EMSP,
-                   MustBeKnown:  true,
                    ObjectsQuery.TryParse,
                    OwnerOf:      null,
                    async (request, query, cancellationToken) => {
@@ -256,7 +255,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    GetToken,
                    [ Role.EMSP ],
                    OwnedBy:      Role.EMSP,
-                   MustBeKnown:  true,
                    TokenRequest.TryParse,
                    token => token.Party,
                    Handler
@@ -278,7 +276,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PutToken,
                    [ Role.EMSP ],
                    OwnedBy:      Role.EMSP,
-                   MustBeKnown:  true,
                    Token.TryParse,
                    token => Party_Idv3.From(token.CountryCode, token.PartyId),
                    Handler
@@ -301,7 +298,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    PatchToken,
                    [ Role.EMSP ],
                    OwnedBy:      Role.EMSP,
-                   MustBeKnown:  true,
                    PatchTokenRequest.TryParse,
                    patch => patch.Party,
                    Handler

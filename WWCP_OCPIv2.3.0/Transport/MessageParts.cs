@@ -121,19 +121,19 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
 
         #endregion
 
-        #region Take(Messaging, Action, AskedBy, OwnedBy, MustBeKnown, Parser, OwnerOf, Handler)
+        #region Take(Messaging, Action, AskedBy, OwnedBy, Parser, OwnerOf, Handler)
 
         /// <summary>
         /// Take a request: from a party of one of the given roles alone, one
         /// that can be read, and - of a party of the role these objects are
-        /// owned by - about its own objects alone.
+        /// owned by - about its own objects alone. A line that says of no party
+        /// is refused: nobody could say whether what it changes is its own.
         /// </summary>
         /// <typeparam name="T">What the message says.</typeparam>
         /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
         /// <param name="Action">The action.</param>
         /// <param name="AskedBy">The roles that may ask.</param>
         /// <param name="OwnedBy">The role such objects are owned by.</param>
-        /// <param name="MustBeKnown">Whether a line that says of no party is refused: whoever reads, or commands, must be known.</param>
         /// <param name="Parser">What reads the payload.</param>
         /// <param name="OwnerOf">Whose object it is about - or null, where it is about none.</param>
         /// <param name="Handler">What is done with it, and answered.</param>
@@ -141,7 +141,6 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                                    String                                                            Action,
                                    IReadOnlyCollection<Role>                                         AskedBy,
                                    Role                                                              OwnedBy,
-                                   Boolean                                                           MustBeKnown,
                                    PayloadParser<T>                                                  Parser,
                                    Func<T, Party_Idv3>?                                              OwnerOf,
                                    Func<OCPIIncomingRequest, T, CancellationToken, Task<OCPIReply>>  Handler)
@@ -153,23 +152,22 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                    Action,
                    (request, cancellationToken) => {
 
-                       if (request.Party is null && MustBeKnown)
+                       if (request.Party is null)
                            return Task.FromResult(OCPIReply.Error(OCPIFrameErrors.SecurityError,
                                                                   $"The line says of no party, and '{Action}' is answered only to a party that is known!"));
 
-                       if (request.Party is not null && !AskedBy.Contains(request.Party.Role))
+                       if (!AskedBy.Contains(request.Party.Role))
                            return Task.FromResult(OCPIReply.Error(OCPIFrameErrors.SecurityError,
                                                                   $"'{Action}' is only for {String.Join(" or ", AskedBy)}, and {request.Party} is none!"));
 
-                       if (request.Party is not null && SaysItIsOfAnother(request.Payload, request.Party.Id))
+                       if (SaysItIsOfAnother(request.Payload, request.Party.Id))
                            return Task.FromResult(OCPIReply.Error(OCPIFrameErrors.SecurityError,
                                                                   $"The line is of '{request.Party.Id}', and the '{Action}' says it is from another party!"));
 
                        if (!Parser(request.Payload, out var data, out var errorResponse))
                            return Task.FromResult(NotAsItMustBe($"The {Action} could not be read: {errorResponse}"));
 
-                       if (request.Party is not null &&
-                           request.Party.Role == OwnedBy &&
+                       if (request.Party.Role == OwnedBy &&
                            OwnerOf is not null &&
                            OwnerOf(data) != request.Party.Id)
                        {
