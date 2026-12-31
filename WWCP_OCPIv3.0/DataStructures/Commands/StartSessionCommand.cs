@@ -616,7 +616,7 @@ namespace cloud.charging.open.protocols.OCPIv3_0
                        LocationId.             GetHashCode()       * 19 ^
                       (EVSEUId?.               GetHashCode() ?? 0) * 17 ^
                       (ConnectorId?.           GetHashCode() ?? 0) * 13 ^
-                       AuthorizationReference?.GetHashCode() ?? 0  * 11 ^
+                      (AuthorizationReference?.GetHashCode() ?? 0) * 11 ^
 
                        ResponseURL.            GetHashCode()       *  7 ^
                        Id.                     GetHashCode()       *  5 ^

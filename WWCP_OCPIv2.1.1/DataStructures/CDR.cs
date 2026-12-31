@@ -770,30 +770,29 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
             unchecked
             {
 
-                hashCode = this.CountryCode.          GetHashCode()        * 83 ^
-                           this.PartyId.              GetHashCode()        * 79 ^
-                           this.Id.                   GetHashCode()        * 73 ^
-                           this.Start.                GetHashCode()        * 71 ^
-                           this.Stop.                 GetHashCode()        * 67 ^
-                           this.AuthId.               GetHashCode()        * 61 ^
-                           this.AuthMethod.           GetHashCode()        * 59 ^
-                           this.Location.             GetHashCode()        * 53 ^
-                           this.Currency.             GetHashCode()        * 47 ^
-                           this.ChargingPeriods.      CalcHashCode()       * 43 ^
-                           this.Tariffs.              CalcHashCode()       * 41 ^
-                           this.TotalCost.            GetHashCode()        * 37 ^
-                           this.TotalEnergy.          GetHashCode()        * 31 ^
-                           this.TotalTime.            GetHashCode()        * 29 ^
-                           this.Created.              GetHashCode()        * 23 ^
-                           this.LastUpdated.          GetHashCode()        * 19 ^
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
+                hashCode = this.CountryCode.            GetHashCode()        * 83 ^
+                           this.PartyId.                GetHashCode()        * 79 ^
+                           this.Id.                     GetHashCode()        * 73 ^
+                           this.Start.                  GetHashCode()        * 71 ^
+                           this.Stop.                   GetHashCode()        * 67 ^
+                           this.AuthId.                 GetHashCode()        * 61 ^
+                           this.AuthMethod.             GetHashCode()        * 59 ^
+                           this.Location.               GetHashCode()        * 53 ^
+                           this.Currency.               GetHashCode()        * 47 ^
+                           this.ChargingPeriods.        Count()              * 43 ^
+                           this.TotalCost.              GetHashCode()        * 37 ^
+                           this.TotalEnergy.            GetHashCode()        * 31 ^
+                           this.TotalTime.              GetHashCode()        * 29 ^
+                           this.Created.ToISO8601().    GetHashCode()        * 23 ^
+                           this.LastUpdated.ToISO8601().GetHashCode()        * 19 ^
 
-                          (this.CostDetails?.         GetHashCode()  ?? 0) * 17 ^
-                          (this.EnergyMeterId?.       GetHashCode()  ?? 0) * 13 ^
-                          (this.EnergyMeter?.         GetHashCode()  ?? 0) * 11 ^
-                           this.TransparencySoftware.CalcHashCode()       *  7 ^
-                          (this.SignedData?.          GetHashCode()  ?? 0) *  5 ^
-                          (this.TotalParkingTime?.    GetHashCode()  ?? 0) *  3 ^
-                          (this.Remark?.              GetHashCode()  ?? 0);
+                          (this.EnergyMeterId?.         GetHashCode()  ?? 0) * 13 ^
+                          (this.EnergyMeter?.           GetHashCode()  ?? 0) * 11 ^
+                           this.TransparencySoftware.  CalcHashCode()       *  7 ^
+                          (this.SignedData?.            GetHashCode()  ?? 0) *  5 ^
+                          (this.TotalParkingTime?.      GetHashCode()  ?? 0) *  3 ^
+                          (this.Remark?.                GetHashCode()  ?? 0);
 
             }
 

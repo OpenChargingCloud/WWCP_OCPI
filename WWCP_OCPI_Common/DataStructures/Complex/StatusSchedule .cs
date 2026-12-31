@@ -448,7 +448,7 @@ namespace cloud.charging.open.protocols.OCPI
                 return Begin. ToISO8601().GetHashCode() * 5 ^
                        Status.            GetHashCode() * 3 ^
 
-                       End?.  ToISO8601().GetHashCode() ?? 0;
+                      (End?.  ToISO8601().GetHashCode() ?? 0);
 
             }
         }

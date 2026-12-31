@@ -121,7 +121,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                            this.LocationId.             GetHashCode()       * 19 ^
                           (this.EVSEUId?.               GetHashCode() ?? 0) * 17 ^
                           (this.ConnectorId?.           GetHashCode() ?? 0) * 13 ^
-                           this.AuthorizationReference?.GetHashCode() ?? 0  * 11 ^
+                          (this.AuthorizationReference?.GetHashCode() ?? 0) * 11 ^
 
                            this.ResponseURL.            GetHashCode()       *  7 ^
                            this.Id.                     GetHashCode()       *  5 ^

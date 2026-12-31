@@ -83,7 +83,7 @@ namespace cloud.charging.open.protocols.OCPIv3_0
             {
 
                 hashCode = HubPartyId.GetHashCode() * 3 ^
-                           Parties?.  CalcHashCode() ?? 0;
+                          (Parties?.  CalcHashCode() ?? 0);
 
             }
 

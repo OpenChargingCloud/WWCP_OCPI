@@ -542,12 +542,12 @@ namespace cloud.charging.open.protocols.OCPI
             unchecked
             {
 
-                return TransparencySoftware.GetHashCode()       * 13 ^
-                       LegalStatus.         GetHashCode()       * 11 ^
-                      (Certificate?.        GetHashCode() ?? 0) * 7 ^
-                      (CertificateIssuer?.  GetHashCode() ?? 0) * 5 ^
-                      (NotBefore?.          GetHashCode() ?? 0) * 3 ^
-                      (NotAfter?.           GetHashCode() ?? 0);
+                return TransparencySoftware.  GetHashCode()       * 13 ^
+                       LegalStatus.           GetHashCode()       * 11 ^
+                      (Certificate?.          GetHashCode() ?? 0) * 7 ^
+                      (CertificateIssuer?.    GetHashCode() ?? 0) * 5 ^
+                      (NotBefore?.ToISO8601().GetHashCode() ?? 0) * 3 ^
+                      (NotAfter?.ToISO8601(). GetHashCode() ?? 0);
 
             }
         }

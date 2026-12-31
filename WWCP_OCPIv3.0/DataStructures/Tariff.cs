@@ -338,20 +338,20 @@ namespace cloud.charging.open.protocols.OCPIv3_0
             unchecked
             {
 
-                hashCode = this.PartyId.       GetHashCode()        * 79 ^
-                           this.Id.            GetHashCode()        * 73 ^
-                           this.VersionId.     GetHashCode()        * 71 ^
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
+                hashCode = this.PartyId.                GetHashCode()        * 79 ^
+                           this.Id.                     GetHashCode()        * 73 ^
+                           this.VersionId.              GetHashCode()        * 71 ^
 
-                           this.Currency.      GetHashCode()        * 31 ^
-                           this.TariffElements.CalcHashCode()       * 29 ^
-                           this.TariffAltText. CalcHashCode()       * 17 ^
-                          (this.TariffAltURL?. GetHashCode()  ?? 0) * 13 ^
-                          (this.MinPrice?.     GetHashCode()  ?? 0) * 11 ^
-                          (this.MaxPrice?.     GetHashCode()  ?? 0) *  7 ^
-                           this.EnergyMix?.    GetHashCode()  ?? 0 ^
+                           this.Currency.               GetHashCode()        * 31 ^
+                           this.TariffElements.         CalcHashCode()       * 29 ^
+                           this.TariffAltText.          CalcHashCode()       * 17 ^
+                          (this.MinPrice?.              GetHashCode()  ?? 0) * 11 ^
+                          (this.MaxPrice?.              GetHashCode()  ?? 0) *  7 ^
+                          (this.EnergyMix?.             GetHashCode()  ?? 0)      ^
 
-                           this.Created.       GetHashCode()       *  3 ^
-                           this.LastUpdated.   GetHashCode();
+                           this.Created.ToISO8601().    GetHashCode()       *  3 ^
+                           this.LastUpdated.ToISO8601().GetHashCode();
 
             }
 

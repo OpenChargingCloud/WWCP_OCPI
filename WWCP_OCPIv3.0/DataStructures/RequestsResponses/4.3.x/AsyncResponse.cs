@@ -88,9 +88,9 @@ namespace cloud.charging.open.protocols.OCPIv3_0
             unchecked
             {
 
-                hashCode = ResultType.GetHashCode()       * 5 ^
-                          (Error?.    GetHashCode() ?? 0) * 3 ^
-                          (Payload?.  GetHashCode() ?? 0);
+                hashCode = ResultType.         GetHashCode()       * 5 ^
+                          (Error?.ToString().  GetHashCode() ?? 0) * 3 ^
+                          (Payload?.ToString().GetHashCode() ?? 0);
 
             }
 

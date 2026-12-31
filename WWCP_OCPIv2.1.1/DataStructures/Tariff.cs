@@ -305,18 +305,18 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
             unchecked
             {
 
-                hashCode = this.CountryCode.   GetHashCode()        * 31 ^
-                           this.PartyId.       GetHashCode()        * 29 ^
-                           this.Id.            GetHashCode()        * 27 ^
-                           this.Currency.      GetHashCode()        * 23 ^
-                           this.TariffElements.CalcHashCode()       * 19 ^
-                           this.Created.       GetHashCode()        * 17 ^
-                          (this.NotBefore?.    GetHashCode()  ?? 0) * 13 ^
-                          (this.NotAfter?.     GetHashCode()  ?? 0) * 11 ^
-                           this.LastUpdated.   GetHashCode()        *  7 ^
-                           this.TariffAltText. CalcHashCode()       *  5 ^
-                          (this.TariffAltURL?. GetHashCode()  ?? 0) *  3 ^
-                          (this.EnergyMix?.    GetHashCode()  ?? 0);
+                hashCode = this.CountryCode.            GetHashCode()        * 31 ^
+                           this.PartyId.                GetHashCode()        * 29 ^
+                           this.Id.                     GetHashCode()        * 27 ^
+                           this.Currency.               GetHashCode()        * 23 ^
+                           this.TariffElements.         CalcHashCode()       * 19 ^
+                           this.Created.ToISO8601().    GetHashCode()        * 17 ^
+                          (this.NotBefore?.             GetHashCode()  ?? 0) * 13 ^
+                          (this.NotAfter?.              GetHashCode()  ?? 0) * 11 ^
+                           this.LastUpdated.ToISO8601().GetHashCode()        *  7 ^
+                           this.TariffAltText.          CalcHashCode()       *  5 ^
+                          (this.TariffAltURL?.          GetHashCode()  ?? 0) *  3 ^
+                          (this.EnergyMix?.             GetHashCode()  ?? 0);
 
             }
 

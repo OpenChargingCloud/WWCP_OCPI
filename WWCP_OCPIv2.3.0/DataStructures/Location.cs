@@ -536,40 +536,39 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             unchecked
             {
 
-                hashCode = this.CountryCode.        GetHashCode()        * 113 ^
-                           this.PartyId.            GetHashCode()        * 109 ^
-                           this.Id.                 GetHashCode()        * 107 ^
-                           this.Publish.            GetHashCode()        * 103 ^
-                           this.Address.            GetHashCode()        * 101 ^
-                           this.City.               GetHashCode()        *  97 ^
-                           this.Country.            GetHashCode()        *  89 ^
-                           this.Coordinates.        GetHashCode()        *  83 ^
-                           this.TimeZone.           GetHashCode()        *  79 ^
-                           this.Created.            GetHashCode()        *  73 ^
-                           this.LastUpdated.        GetHashCode()        *  71 ^
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
+                hashCode = this.CountryCode.            GetHashCode()        * 113 ^
+                           this.PartyId.                GetHashCode()        * 109 ^
+                           this.Id.                     GetHashCode()        * 107 ^
+                           this.Publish.                GetHashCode()        * 103 ^
+                           this.Address.                GetHashCode()        * 101 ^
+                           this.City.                   GetHashCode()        *  97 ^
+                           this.Country.                GetHashCode()        *  89 ^
+                           this.Coordinates.            GetHashCode()        *  83 ^
+                           this.TimeZone.               GetHashCode()        *  79 ^
+                           this.Created.ToISO8601().    GetHashCode()        *  73 ^
+                           this.LastUpdated.ToISO8601().GetHashCode()        *  71 ^
 
-                           this.PublishAllowedTo.   CalcHashCode()       *  67 ^
-                          (this.Name?.              GetHashCode()  ?? 0) *  61 ^
-                          (this.PostalCode?.        GetHashCode()  ?? 0) *  59 ^
-                          (this.State?.             GetHashCode()  ?? 0) *  53 ^
-                           this.RelatedLocations.   CalcHashCode()       *  47 ^
-                          (this.ParkingType?.       GetHashCode()  ?? 0) *  41 ^
-                           this.EVSEs.              CalcHashCode()       *  37 ^
-                           this.ParkingPlaces.      CalcHashCode()       *  31 ^
-                           this.Directions.         CalcHashCode()       *  29 ^
-                          (this.Operator?.          GetHashCode()  ?? 0) *  23 ^
-                          (this.SubOperator?.       GetHashCode()  ?? 0) *  19 ^
-                          (this.Owner?.             GetHashCode()  ?? 0) *  17 ^
-                           this.Facilities.         CalcHashCode()       *  13 ^
-                          (this.OpeningTimes?.      GetHashCode()  ?? 0) *  11 ^
-                          (this.ChargingWhenClosed?.GetHashCode()  ?? 0) *   7 ^
-                           this.Images.             CalcHashCode()       *   5 ^
-                          (this.EnergyMix?.         GetHashCode()  ?? 0) *   3 ^
-                           this.EnergyMeters.       CalcHashCode()       *   3 ^
-                          (this.HelpPhone?.         GetHashCode() ?? 0)        ^
-                           this.Services.           CalcHashCode()       * 131 ^
-                          (this.AssistanceServiceDetails?.GetHashCode() ?? 0) * 127 ^
-                           this.Standards.          CalcHashCode()       * 113;
+                           this.PublishAllowedTo.       CalcHashCode()       *  67 ^
+                          (this.Name?.                  GetHashCode()  ?? 0) *  61 ^
+                          (this.PostalCode?.            GetHashCode()  ?? 0) *  59 ^
+                          (this.State?.                 GetHashCode()  ?? 0) *  53 ^
+                           this.RelatedLocations.       CalcHashCode()       *  47 ^
+                          (this.ParkingType?.           GetHashCode()  ?? 0) *  41 ^
+                           this.EVSEs.                  CalcHashCode()       *  37 ^
+                           this.ParkingPlaces.          CalcHashCode()       *  31 ^
+                           this.Directions.             CalcHashCode()       *  29 ^
+                          (this.Operator?.              GetHashCode()  ?? 0) *  23 ^
+                          (this.SubOperator?.           GetHashCode()  ?? 0) *  19 ^
+                          (this.Owner?.                 GetHashCode()  ?? 0) *  17 ^
+                           this.Facilities.             CalcHashCode()       *  13 ^
+                          (this.OpeningTimes?.          GetHashCode()  ?? 0) *  11 ^
+                          (this.ChargingWhenClosed?.    GetHashCode()  ?? 0) *   7 ^
+                           this.Images.                 CalcHashCode()       *   5 ^
+                          (this.EnergyMix?.             GetHashCode()  ?? 0) *   3 ^
+                           this.Services.               CalcHashCode()       * 131 ^
+                          (this.AssistanceServiceDetails?.    GetHashCode() ?? 0) * 127 ^
+                           this.Standards.              CalcHashCode()       * 113;
 
             }
 
