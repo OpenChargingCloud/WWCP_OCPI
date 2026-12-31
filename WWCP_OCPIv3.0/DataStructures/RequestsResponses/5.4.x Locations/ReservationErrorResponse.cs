@@ -92,8 +92,8 @@ namespace cloud.charging.open.protocols.OCPIv3_0
             unchecked
             {
 
-                hashCode = this.Request.   GetHashCode() * 7 ^
-                           this.ResultType.GetHashCode() * 5 ^
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
+                hashCode = this.ResultType.GetHashCode() * 5 ^
                            this.Status.    GetHashCode() * 3 ^
                           (this.Message?.  GetHashCode() ?? 0);
 

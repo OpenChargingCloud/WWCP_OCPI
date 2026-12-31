@@ -192,7 +192,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             unchecked
             {
 
-                hashCode = this.SupportedAccessMethods.     GetHashCode()       * 47 ^
+                hashCode = this.SupportedAccessMethods.     CalcHashCode()      * 47 ^
                            this.ChangeUntil.                GetHashCode()       * 43 ^
                            this.CancelUntil.                GetHashCode()       * 41 ^
                           (this.ChangeNotAllowed?.          GetHashCode() ?? 0) * 37 ^

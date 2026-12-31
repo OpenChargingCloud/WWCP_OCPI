@@ -298,21 +298,20 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             unchecked
             {
 
-                hashCode = this.CountryCode.   GetHashCode()        * 47 ^
-                           this.PartyId.       GetHashCode()        * 43 ^
-                           this.Id.            GetHashCode()        * 41 ^
-                           this.Currency.      GetHashCode()        * 37 ^
-                           this.TariffElements.CalcHashCode()       * 31 ^
-                           this.TaxIncluded.   GetHashCode()        * 29 ^
-                           this.LastUpdated.   GetHashCode()        * 23 ^
-                          (this.TariffType?.   GetHashCode()  ?? 0) * 19 ^
-                           this.TariffAltText. CalcHashCode()       * 17 ^
-                          (this.TariffAltURL?. GetHashCode()  ?? 0) * 13 ^
-                          (this.MinPrice?.     GetHashCode()  ?? 0) * 11 ^
-                          (this.MaxPrice?.     GetHashCode()  ?? 0) *  7 ^
-                          (this.Start?.        GetHashCode()  ?? 0) *  5 ^
-                          (this.End?.          GetHashCode()  ?? 0) *  3 ^
-                          (this.EnergyMix?.    GetHashCode()  ?? 0);
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
+                hashCode = this.CountryCode.            GetHashCode()        * 47 ^
+                           this.PartyId.                GetHashCode()        * 43 ^
+                           this.Id.                     GetHashCode()        * 41 ^
+                           this.Currency.               GetHashCode()        * 37 ^
+                           this.TariffElements.         CalcHashCode()       * 31 ^
+                           this.LastUpdated.ToISO8601().GetHashCode()        * 23 ^
+                          (this.TariffType?.            GetHashCode()  ?? 0) * 19 ^
+                           this.TariffAltText.          CalcHashCode()       * 17 ^
+                          (this.MinPrice?.              GetHashCode()  ?? 0) * 11 ^
+                          (this.MaxPrice?.              GetHashCode()  ?? 0) *  7 ^
+                          (this.Start?.                 GetHashCode()  ?? 0) *  5 ^
+                          (this.End?.                   GetHashCode()  ?? 0) *  3 ^
+                          (this.EnergyMix?.             GetHashCode()  ?? 0);
 
             }
 

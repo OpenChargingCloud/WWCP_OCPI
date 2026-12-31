@@ -293,13 +293,13 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                            this.ConnectorId.            GetHashCode()       * 29 ^
                            this.Currency.               GetHashCode()       * 23 ^
                            this.Status.                 GetHashCode()       * 19 ^
-                           this.Created.                GetHashCode()       * 17 ^
-                           this.LastUpdated.            GetHashCode()       * 13 ^
+                           this.Created.ToISO8601().    GetHashCode()       * 17 ^
+                           this.LastUpdated.ToISO8601().GetHashCode()       * 13 ^
 
                           (this.End?.                   GetHashCode() ?? 0) * 11 ^
                           (this.AuthorizationReference?.GetHashCode() ?? 0) *  7 ^
                           (this.EnergyMeterId?.         GetHashCode() ?? 0) *  5 ^
-                           this.ChargingPeriods.        GetHashCode()       *  3 ^
+                           this.ChargingPeriods.        CalcHashCode()      *  3 ^
                           (this.TotalCosts?.            GetHashCode() ?? 0);
 
             }

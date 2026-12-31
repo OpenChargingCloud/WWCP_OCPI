@@ -873,6 +873,7 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             unchecked
             {
 
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
                 hashCode = this.CountryCode.              GetHashCode()        * 137 ^
                            this.PartyId.                  GetHashCode()        * 131 ^
                            this.Id.                       GetHashCode()        * 127 ^
@@ -882,13 +883,12 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                            this.AuthMethod.               GetHashCode()        * 103 ^
                            this.Location.                 GetHashCode()        * 101 ^
                            this.Currency.                 GetHashCode()        *  97 ^
-                           this.ChargingPeriods.          CalcHashCode()       *  89 ^
-                           this.Tariffs.                  CalcHashCode()       *  83 ^
+                           this.ChargingPeriods.          Count()              *  89 ^
                            this.TotalCosts.               GetHashCode()        *  79 ^
                            this.TotalEnergy.              GetHashCode()        *  73 ^
                            this.TotalTime.                GetHashCode()        *  71 ^
-                           this.Created.                  GetHashCode()        *  67 ^
-                           this.LastUpdated.              GetHashCode()        *  61 ^
+                           this.Created.ToISO8601().      GetHashCode()        *  67 ^
+                           this.LastUpdated.ToISO8601().  GetHashCode()        *  61 ^
 
                           (this.SessionId?.               GetHashCode()  ?? 0) *  59 ^
                           (this.AuthorizationReference?.  GetHashCode()  ?? 0) *  53 ^

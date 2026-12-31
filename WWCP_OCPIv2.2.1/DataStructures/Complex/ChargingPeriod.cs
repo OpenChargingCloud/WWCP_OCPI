@@ -851,9 +851,9 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1
             unchecked
             {
 
-                return StartTimestamp.GetHashCode()  * 5 ^
-                       Dimensions.    CalcHashCode() * 3 ^
-                      (TariffId?.     GetHashCode() ?? 0);
+                return StartTimestamp.ToISO8601().GetHashCode()  * 5 ^
+                       Dimensions.                CalcHashCode() * 3 ^
+                      (TariffId?.                 GetHashCode() ?? 0);
 
             }
         }

@@ -614,6 +614,7 @@ namespace cloud.charging.open.protocols.OCPIv3_0
             unchecked
             {
 
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
                 hashCode = this.PartyId.                   GetHashCode()        * 101 ^
                            this.Id.                        GetHashCode()        *  97 ^
                            this.VersionId.                 GetHashCode()        *  89 ^
@@ -624,9 +625,7 @@ namespace cloud.charging.open.protocols.OCPIv3_0
                            this.AuthMethod.                GetHashCode()        * 103 ^
                            this.CDRLocation.               GetHashCode()        * 101 ^
                            this.Currency.                  GetHashCode()        *  97 ^
-                           this.TariffAssociationId.       GetHashCode()        *  89 ^
-                           this.TariffId.                  GetHashCode()        *  83 ^
-                           this.ChargingPeriods.           CalcHashCode()       *  89 ^
+                           this.ChargingPeriods.           Count()              *  89 ^
                            this.TotalCosts.                GetHashCode()        *  79 ^
                            this.TotalEnergy.               GetHashCode()        *  73 ^
                            this.TotalTime.                 GetHashCode()        *  71^
@@ -644,10 +643,10 @@ namespace cloud.charging.open.protocols.OCPIv3_0
                            (this.Remark?.                  GetHashCode()  ?? 0) *  11 ^
                            (this.Credit?.                  GetHashCode()  ?? 0) *   5 ^
                            (this.CreditReferenceId?.       GetHashCode()  ?? 0) *   3 ^
-                            this.HomeChargingCompensation?.GetHashCode()  ?? 0  *   3 ^
+                           (this.HomeChargingCompensation?.GetHashCode()  ?? 0) *   3 ^
 
-                            this.Created.                  GetHashCode()        *   5 ^
-                            this.LastUpdated.              GetHashCode()        *   3;
+                            this.Created.ToISO8601().      GetHashCode()        *   5 ^
+                            this.LastUpdated.ToISO8601().  GetHashCode()        *   3;
 
             }
 

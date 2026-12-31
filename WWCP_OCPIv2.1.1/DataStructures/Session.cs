@@ -288,23 +288,23 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1
             unchecked
             {
 
-                hashCode = this.CountryCode.    GetHashCode()       * 53 ^
-                           this.PartyId.        GetHashCode()       * 47 ^
-                           this.Id.             GetHashCode()       * 43 ^
-                           this.Start.          GetHashCode()       * 41 ^
-                           this.kWh.            GetHashCode()       * 37 ^
-                           this.AuthId.         GetHashCode()       * 31 ^
-                           this.AuthMethod.     GetHashCode()       * 29 ^
-                           this.Location.       GetHashCode()       * 23 ^
-                           this.Currency.       GetHashCode()       * 19 ^
-                           this.Status.         GetHashCode()       * 17 ^
-                           this.Created.        GetHashCode()       * 13 ^
-                           this.LastUpdated.    GetHashCode()       * 11 ^
+                hashCode = this.CountryCode.            GetHashCode()       * 53 ^
+                           this.PartyId.                GetHashCode()       * 47 ^
+                           this.Id.                     GetHashCode()       * 43 ^
+                           this.Start.                  GetHashCode()       * 41 ^
+                           this.kWh.                    GetHashCode()       * 37 ^
+                           this.AuthId.                 GetHashCode()       * 31 ^
+                           this.AuthMethod.             GetHashCode()       * 29 ^
+                           this.Location.               GetHashCode()       * 23 ^
+                           this.Currency.               GetHashCode()       * 19 ^
+                           this.Status.                 GetHashCode()       * 17 ^
+                           this.Created.ToISO8601().    GetHashCode()       * 13 ^
+                           this.LastUpdated.ToISO8601().GetHashCode()       * 11 ^
 
-                          (this.End?.           GetHashCode() ?? 0) *  7 ^
-                          (this.MeterId?.       GetHashCode() ?? 0) *  5 ^
-                           this.ChargingPeriods.CalcHashCode()      *  3 ^
-                          (this.TotalCost?.     GetHashCode() ?? 0);
+                          (this.End?.                   GetHashCode() ?? 0) *  7 ^
+                          (this.MeterId?.               GetHashCode() ?? 0) *  5 ^
+                           this.ChargingPeriods.        CalcHashCode()      *  3 ^
+                          (this.TotalCost?.             GetHashCode() ?? 0);
 
             }
 

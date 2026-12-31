@@ -128,8 +128,8 @@ namespace cloud.charging.open.protocols.OCPIv3_0
             unchecked
             {
 
-                hashCode = this.CallbackId.             GetHashCode()       * 17 ^
-                           this.Token.                  GetHashCode()       * 13 ^
+                // Only what Equals(...) compares: Equal objects must have equal hash codes!
+                hashCode = this.Token.                  GetHashCode()       * 13 ^
                            this.ExpiryDate.             GetHashCode()       * 11 ^
                            this.ReservationId.          GetHashCode()       *  7 ^
                            this.LocationId.             GetHashCode()       *  5 ^
