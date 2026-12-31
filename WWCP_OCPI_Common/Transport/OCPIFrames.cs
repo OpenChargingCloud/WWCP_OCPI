@@ -65,6 +65,12 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         public const String NotImplemented      = "NotImplemented";
 
         /// <summary>
+        /// The action names a namespace and no version, and the far end has it in
+        /// several: which ones, "versions" in the details says.
+        /// </summary>
+        public const String AmbiguousAction     = "AmbiguousAction";
+
+        /// <summary>
         /// The frame, or the payload of its action, is not as it must be.
         /// </summary>
         public const String FormationViolation  = "FormationViolation";

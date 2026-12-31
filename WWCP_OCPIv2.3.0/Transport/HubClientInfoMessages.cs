@@ -176,6 +176,9 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                            return Task.FromResult(OCPIReply.Error(OCPIFrameErrors.FormationViolation,
                                                                   $"The ClientInfo could not be read: {errorResponse}"));
 
+                       if (MessageParts.NewsFromTheFuture(request.Payload) is { } fromTheFuture)
+                           return Task.FromResult(fromTheFuture);
+
                        return Handler(request, clientInfo, cancellationToken);
 
                    }

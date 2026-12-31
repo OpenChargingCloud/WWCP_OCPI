@@ -560,6 +560,57 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0.UnitTests
         #endregion
 
 
+        // From the future
+
+        #region WhatWasChangedInTheFuture_IsRefused()
+
+        /// <summary>
+        /// A clock that is wrong by more than five minutes would keep back every
+        /// later change, as older news.
+        /// </summary>
+        [Test]
+        public async Task WhatWasChangedInTheFuture_IsRefused()
+        {
+
+            Good(await cpoNode.Messaging.SendPutLocation(emsp1NodeId, ALocation("LOC1", At(1))));
+            Good(await cpoNode.Messaging.SendPutSession (emsp1NodeId, ASession ("S1", emsp1Id, At(1))));
+            Good(await cpoNode.Messaging.SendPutTariff  (emsp1NodeId, ATariff  ("T1", At(1))));
+            Good(await emsp1Node.Messaging.SendPutToken (cpoNodeId,   AToken   (emsp1Id, At(1))));
+
+            var tomorrow  = DateTimeOffset.UtcNow + TimeSpan.FromDays(1);
+
+            // A location of now, with an EVSE and its connector of tomorrow.
+            var within    = ALocation("LOC1", At(2)).ToJSON();
+            within["evses"]![0]!["connectors"]![0]!["last_updated"] = tomorrow.ToISO8601();
+
+            Wrong(await cpoNode.  Messaging.SendPutLocation   (emsp1NodeId, ALocation("LOC1", tomorrow)));
+            Wrong(await cpoNode.  Messaging.SendPutLocation   (emsp1NodeId, ALocation("LOC2", tomorrow)));
+            Wrong(await cpoNode.  Messaging.SendRequest       (emsp1NodeId, "2.3.0", "PutLocation", within));
+            Wrong(await cpoNode.  Messaging.SendPutEVSE       (emsp1NodeId, cpoId, locationId, AnEVSE("E1", tomorrow)));
+            Wrong(await cpoNode.  Messaging.SendPutConnector  (emsp1NodeId, cpoId, locationId, evseUId, AConnector("1", tomorrow)));
+            Wrong(await cpoNode.  Messaging.SendPatchLocation (emsp1NodeId, cpoId, locationId,                       Patch(tomorrow, new JProperty("name",        "Never"))));
+            Wrong(await cpoNode.  Messaging.SendPatchEVSE     (emsp1NodeId, cpoId, locationId, evseUId,              Patch(tomorrow, new JProperty("status",      "BLOCKED"))));
+            Wrong(await cpoNode.  Messaging.SendPatchConnector(emsp1NodeId, cpoId, locationId, evseUId, connectorId, Patch(tomorrow, new JProperty("max_voltage", 100))));
+            Wrong(await cpoNode.  Messaging.SendPutSession    (emsp1NodeId, ASession("S1", emsp1Id, tomorrow)));
+            Wrong(await cpoNode.  Messaging.SendPatchSession  (emsp1NodeId, cpoId, sessionId, Patch(tomorrow, new JProperty("kwh", 99.5M))));
+            Wrong(await cpoNode.  Messaging.SendPostCDR       (emsp1NodeId, ACDR("C1", emsp1Id, tomorrow)));
+            Wrong(await cpoNode.  Messaging.SendPutTariff     (emsp1NodeId, ATariff("T1", tomorrow, Price: 0.99M)));
+            Wrong(await emsp1Node.Messaging.SendPutToken      (cpoNodeId,   AToken(emsp1Id, tomorrow)));
+            Wrong(await emsp1Node.Messaging.SendPatchToken    (cpoNodeId,   emsp1Id, tokenId, Patch(tomorrow, new JProperty("valid", false))));
+
+            Assert.That(emsp1CommonAPI!.TryGetLocation(cpoId, Location_Id.Parse("LOC2"), out _), Is.False);
+            Assert.That(TheLocation().LastUpdated,                                               Is.EqualTo(At(1)));
+
+            // Nothing is kept back, and a clock may be a little ahead.
+            Good(await cpoNode.Messaging.SendPatchLocation(emsp1NodeId, cpoId, locationId, Patch(DateTimeOffset.UtcNow + TimeSpan.FromMinutes(4), new JProperty("name", "Another name"))));
+
+            Assert.That(TheLocation().Name,                                                      Is.EqualTo("Another name"));
+
+        }
+
+        #endregion
+
+
         // Sessions
 
         #region GetSessions_OfTheOwnTokensAlone()

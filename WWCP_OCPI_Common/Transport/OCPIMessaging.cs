@@ -18,6 +18,7 @@
 #region Usings
 
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 using Newtonsoft.Json.Linq;
 
@@ -156,7 +157,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
     /// <param name="Line">The line it came over.</param>
     /// <param name="Party">The party it came from, as the node said it - or null, where the node says nothing of parties.</param>
     /// <param name="RequestId">Its id.</param>
-    /// <param name="Action">What it asks for.</param>
+    /// <param name="Action">What it asks for: the name of the action alone, also where the frame names its namespace or version.</param>
     /// <param name="Payload">What it asks with.</param>
     /// <param name="EventTrackingId">The event tracking id it came under.</param>
     public sealed record OCPIIncomingRequest(OCPIMessageLine   Line,
@@ -477,7 +478,10 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         /// either. Unset, every request is handed on.
         /// </summary>
         /// <remarks>
-        /// Asked with the line, the action and what it asks with.
+        /// Asked with the line, the action and what it asks with. The action is
+        /// its name alone, whether the frame says "PutLocation" or
+        /// "ocpi.PutLocation.v2.3.0": nobody gets past a rule by writing it in
+        /// another way.
         /// </remarks>
         public Func<OCPIMessageLine, String, JObject, String?>?  RequestGate  { get; set; }
 
@@ -933,6 +937,90 @@ namespace cloud.charging.open.protocols.OCPI.Transport
 
         #endregion
 
+        #region (private) HandlerOf(Line, Request, out Action, out Handler, out Error)
+
+        /// <summary>
+        /// What answers a request: by the name of its action, which may say its
+        /// namespace and its version as well.
+        /// </summary>
+        /// <remarks>
+        /// Without a namespace, a missing version is that of the line. With one it
+        /// is not: then the version has to be clear. A line carries the actions of
+        /// its own version alone, as the party at its other end is known in that
+        /// version - what is asked of another one is not implemented here.
+        /// </remarks>
+        /// <param name="Line">The line the request came over.</param>
+        /// <param name="Request">The request.</param>
+        /// <param name="Action">The name of the action alone.</param>
+        /// <param name="Handler">What answers it.</param>
+        /// <param name="Error">Why nothing does.</param>
+        private Boolean HandlerOf(OCPIMessageLine                               Line,
+                                  OCPIRequestFrame                              Request,
+                                  out String                                    Action,
+                                  [NotNullWhen(true)]  out OCPIRequestHandler?  Handler,
+                                  [NotNullWhen(false)] out OCPIErrorFrame?      Error)
+        {
+
+            var name       = OCPIActionName.Parse(Request.Action);
+            var versions   = name.IsOfOCPI
+                                 ? handlers.Keys.Where  (handled => handled.Action == name.Action).
+                                                 Select (handled => handled.Version).
+                                                 OrderBy(version => version, StringComparer.Ordinal).
+                                                 ToArray()
+                                 : [];
+
+            Action         = name.Action;
+            Handler        = null;
+            Error          = null;
+
+            JObject Versions()
+                => versions.Length > 0
+                       ? new JObject(new JProperty("versions", new JArray(versions)))
+                       : [];
+
+            if (Line.Version is null)
+            {
+                Error = new OCPIErrorFrame(Request.Id,
+                                           OCPIFrameErrors.NotImplemented,
+                                           $"There is no action '{Request.Action}' in no version of OCPI here!",
+                                           []);
+                return false;
+            }
+
+            if (name.Namespace is not null &&
+                name.Version   is     null &&
+                versions.Length > 1)
+            {
+                Error = new OCPIErrorFrame(Request.Id,
+                                           OCPIFrameErrors.AmbiguousAction,
+                                           $"'{Request.Action}' exists in more than one version!",
+                                           Versions());
+                return false;
+            }
+
+            var version    = name.Version ??
+                                 (name.Namespace is null
+                                      ? Line.Version
+                                      : versions.SingleOrDefault());
+
+            if (name.IsOfOCPI           &&
+                version == Line.Version &&
+                handlers.TryGetValue((version, name.Action), out var handler))
+            {
+                Handler = handler;
+                return true;
+            }
+
+            Error = new OCPIErrorFrame(Request.Id,
+                                       OCPIFrameErrors.NotImplemented,
+                                       $"There is no action '{Request.Action}' in OCPI {Line.Version} here!",
+                                       Versions());
+            return false;
+
+        }
+
+        #endregion
+
         #region (private) Answer(Line, Request, EventTrackingId)
 
         private async Task Answer(OCPIMessageLine    Line,
@@ -945,16 +1033,10 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             try
             {
 
-                if (Line.Version is not String version ||
-                    !handlers.TryGetValue((version, Request.Action), out var handler))
-                {
-                    reply = new OCPIErrorFrame(Request.Id,
-                                               OCPIFrameErrors.NotImplemented,
-                                               $"There is no action '{Request.Action}' in {(Line.Version is null ? "no version of OCPI" : $"OCPI {Line.Version}")} here!",
-                                               []);
-                }
+                if (!HandlerOf(Line, Request, out var action, out var handler, out var error))
+                    reply = error;
 
-                else if (RequestGate?.Invoke(Line, Request.Action, Request.Payload) is String refused)
+                else if (RequestGate?.Invoke(Line, action, Request.Payload) is String refused)
                 {
                     reply = new OCPIErrorFrame(Request.Id,
                                                OCPIFrameErrors.SecurityError,
@@ -983,7 +1065,7 @@ namespace cloud.charging.open.protocols.OCPI.Transport
                                                Line,
                                                party,
                                                Request.Id,
-                                               Request.Action,
+                                               action,
                                                Request.Payload,
                                                EventTrackingId
                                            ),

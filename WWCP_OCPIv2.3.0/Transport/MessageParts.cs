@@ -68,6 +68,19 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         public static String VersionLabel
             => Version.Id.ToString();
 
+        /// <summary>
+        /// How far ahead of the clock here a "last_updated" may be: clocks differ
+        /// a little, and what is further ahead comes from a wrong one (OCPI over
+        /// WebSocket and SSH, section 10.6).
+        /// </summary>
+        public static readonly TimeSpan MaxAhead = TimeSpan.FromMinutes(5);
+
+        /// <summary>
+        /// Where in a payload there are objects that say when they were changed:
+        /// what is sent on its own, and what is within a location or an EVSE.
+        /// </summary>
+        private static readonly String[] objectsWithin = [ "evse", "evses", "connector", "connectors", "patch", "token" ];
+
         #endregion
 
 
@@ -127,7 +140,8 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
         /// Take a request: from a party of one of the given roles alone, one
         /// that can be read, and - of a party of the role these objects are
         /// owned by - about its own objects alone. A line that says of no party
-        /// is refused: nobody could say whether what it changes is its own.
+        /// is refused: nobody could say whether what it changes is its own. And
+        /// so is an object that was changed in the future.
         /// </summary>
         /// <typeparam name="T">What the message says.</typeparam>
         /// <param name="Messaging">OCPI as messages over the lines of a node.</param>
@@ -174,6 +188,9 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
                            return Task.FromResult(OCPIReply.Error(OCPIFrameErrors.SecurityError,
                                                                   $"The line is of '{request.Party.Id}', and the '{Action}' about an object of '{OwnerOf(data)}'!"));
                        }
+
+                       if (NewsFromTheFuture(request.Payload) is { } fromTheFuture)
+                           return Task.FromResult(fromTheFuture);
 
                        return Handler(request, data, cancellationToken);
 
@@ -231,6 +248,37 @@ namespace cloud.charging.open.protocols.OCPIv2_3_0
             => new (
                    new JProperty("status_code",  StatusCode.Value)
                );
+
+        #endregion
+
+        #region NewsFromTheFuture(Payload)
+
+        /// <summary>
+        /// The refusal of a payload with an object that was changed more than
+        /// <see cref="MaxAhead"/> after now, or null, where there is none. Taken,
+        /// it would keep back every later change of this object until its time
+        /// has come, as older news.
+        /// </summary>
+        /// <param name="Payload">The payload, as it was sent.</param>
+        public static OCPIReply? NewsFromTheFuture(JObject Payload)
+        {
+
+            var latest = Timestamp.Now + MaxAhead;
+
+            DateTimeOffset? Ahead(JToken? JSON)
+                => JSON switch {
+                       JArray  list  => list.Select(Ahead).FirstOrDefault(ahead => ahead.HasValue),
+                       JObject json  => json["last_updated"].IsAMoment(out var lastUpdated) && lastUpdated > latest
+                                            ? lastUpdated
+                                            : objectsWithin.Select(name => Ahead(json[name])).FirstOrDefault(ahead => ahead.HasValue),
+                       _             => null
+                   };
+
+            return Ahead(Payload) is DateTimeOffset moment
+                       ? NotAsItMustBe($"'last_updated' is {moment.ToISO8601()}, more than {MaxAhead.TotalMinutes} minutes ahead of the clock here!")
+                       : null;
+
+        }
 
         #endregion
 

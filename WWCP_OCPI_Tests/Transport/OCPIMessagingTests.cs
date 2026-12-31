@@ -32,6 +32,7 @@ using org.GraphDefined.Vanaheimr.Hermod.SSH;
 using org.GraphDefined.Vanaheimr.Hermod.SSH.Client;
 using org.GraphDefined.Vanaheimr.Hermod.SSH.Server;
 using org.GraphDefined.Vanaheimr.Hermod.Messaging;
+using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
 using cloud.charging.open.protocols.WWCP.SSH;
 using cloud.charging.open.protocols.WWCP.WebSockets;
@@ -168,8 +169,9 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
         /// A hub serving the SSH subsystem of OCPI of the given version, and a
         /// CPO connected to it.
         /// </summary>
-        private async Task<(OCPINetworkingNode Hub, OCPINetworkingNode CPO)> OverSSH(String   Version,
-                                                                                    Boolean  CBOR = false)
+        private async Task<(OCPINetworkingNode Hub, OCPINetworkingNode CPO)> OverSSH(String    Version,
+                                                                                    Boolean   CBOR    = false,
+                                                                                    String[]?  Offer   = null)
         {
 
             var hub        = Node(HubId);
@@ -215,7 +217,7 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
                                                      Credentials    = [ cpoKey ]
                                                  },
                                  Subsystem     = OCPIWireNames.SshSubsystem,
-                                 Subprotocols  = [ CBOR ? OCPIWireNames.CBOROf(Version) : OCPIWireNames.SubprotocolOf(Version) ]
+                                 Subprotocols  = Offer ?? [ CBOR ? OCPIWireNames.CBOROf(Version) : OCPIWireNames.SubprotocolOf(Version) ]
                              }
                          );
 
@@ -468,6 +470,159 @@ namespace cloud.charging.open.protocols.OCPI.UnitTests.Transport
 
             Assert.That(result.IsAnswer,   Is.False);
             Assert.That(result.ErrorCode,  Is.EqualTo(OCPIFrameErrors.NotImplemented));
+
+        }
+
+        #endregion
+
+        #region AClientInfoFromTheFuture_IsRefused(MinutesAhead, Taken)
+
+        [TestCase( 4, true)]
+        [TestCase(10, false)]
+        public async Task AClientInfoFromTheFuture_IsRefused(Int32 MinutesAhead, Boolean Taken)
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+            var told        = Serve_2_3_0(hub, cpo);
+            var clientInfo  = ClientInfos_2_3_0().First().ToJSON();
+
+            clientInfo["last_updated"] = (DateTimeOffset.UtcNow + TimeSpan.FromMinutes(MinutesAhead)).ToISO8601();
+
+            var result      = await hub.Messaging.SendRequest(CPOLogin, "2.3.0", "PutClientInfo", clientInfo);
+
+            Assert.That(result.ErrorCode,  Is.EqualTo(Taken ? null : OCPIFrameErrors.FormationViolation), result.ToString());
+            Assert.That(told.Count,        Is.EqualTo(Taken ? 1 : 0));
+
+        }
+
+        #endregion
+
+        #region AnActionThatNamesItsVersion_IsTheSameAction(Action)
+
+        [TestCase("GetClientInfos")]
+        [TestCase("GetClientInfos.v2.3.0")]
+        [TestCase("ocpi.GetClientInfos.v2.3.0")]
+        [TestCase("ocpi.GetClientInfos")]
+        public async Task AnActionThatNamesItsVersion_IsTheSameAction(String Action)
+        {
+
+            var (hub, cpo)  = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+            var asked       = new ConcurrentQueue<String>();
+
+            Serve_2_3_0(hub, cpo);
+
+            hub.Messaging.RequestGate = (line, action, payload) => {
+                asked.Enqueue(action);
+                return null;
+            };
+
+            var result = await cpo.Messaging.SendRequest(HubId, "2.3.0", Action, []);
+
+            Assert.That(result.IsAnswer,  Is.True, result.ToString());
+            Assert.That(asked,            Is.EqualTo(new[] { "GetClientInfos" }), "The rights are those of the action, however it is written.");
+
+            // And nobody gets past a rule by writing it in another way.
+            hub.Messaging.RequestGate = (line, action, payload) => action == "GetClientInfos" ? "Not for you!" : null;
+
+            Assert.That((await cpo.Messaging.SendRequest(HubId, "2.3.0", Action, [])).ErrorCode,
+                        Is.EqualTo(OCPIFrameErrors.SecurityError));
+
+        }
+
+        #endregion
+
+        #region AnActionOfAnother_NotImplemented(Action, Versions)
+
+        [TestCase("GetClientInfos.v2.2.1",         "2.3.0")]
+        [TestCase("ocpi.GetClientInfos.v9.9",      "2.3.0")]
+        [TestCase("getclientinfos.v2.3.0",         null)]
+        [TestCase("nltnm.GetClientInfos.v2.3.0",   null)]
+        [TestCase("ocpp.GetClientInfos.v2.3.0",    null)]
+        public async Task AnActionOfAnother_NotImplemented(String Action, String? Versions)
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            Serve_2_3_0(hub, cpo);
+
+            var result = await cpo.Messaging.SendRequest(HubId, "2.3.0", Action, []);
+
+            Assert.That(result.ErrorCode,                                              Is.EqualTo(OCPIFrameErrors.NotImplemented));
+            Assert.That(result.Details?["versions"]?.Single().Value<String>(),         Is.EqualTo(Versions), "In which versions it is there.");
+
+        }
+
+        #endregion
+
+        #region AnActionInTwoVersions_IsAmbiguous_WhereItNamesTheNamespaceAlone()
+
+        [Test]
+        public async Task AnActionInTwoVersions_IsAmbiguous_WhereItNamesTheNamespaceAlone()
+        {
+
+            var (hub, cpo) = await OverAWebSocket("2.3.0", [ "ocpi2.3.0" ]);
+
+            Serve_2_3_0(hub, cpo);
+            V2_2_1.HubClientInfoMessages.OnGetClientInfos(hub.Messaging, (request, cancellationToken) => Task.FromResult(ClientInfos_2_2_1()));
+
+            var ambiguous = await cpo.Messaging.SendRequest(HubId, "2.3.0", "ocpi.GetClientInfos", []);
+
+            Assert.That(ambiguous.ErrorCode,                                           Is.EqualTo(OCPIFrameErrors.AmbiguousAction));
+            Assert.That(ambiguous.Details?["versions"]?.Select(version => version.Value<String>()),
+                                                                                       Is.EqualTo(new[] { "2.2.1", "2.3.0" }));
+
+            // Without a namespace the version is that of the line.
+            var clear     = await cpo.Messaging.SendRequest(HubId, "2.3.0", "GetClientInfos", []);
+
+            Assert.That(clear.Payload?["total_count"]?.Value<Int32>(),                 Is.EqualTo(3), clear.ToString());
+
+        }
+
+        #endregion
+
+        #region OverSSH_AClientWithoutASubprotocol_IsRefused()
+
+        [Test]
+        public async Task OverSSH_AClientWithoutASubprotocol_IsRefused()
+        {
+
+            var refused = await Assert.ThrowsAsync<SshMessageRefusedException>(() => OverSSH("2.3.0", Offer: []));
+
+            Assert.That(refused!.Code, Is.EqualTo(SshMessageRefusal.UnsupportedSubprotocol));
+
+        }
+
+        #endregion
+
+        #region OverAWebSocket_AServerWithoutASubprotocol_IsLeft()
+
+        [Test]
+        public async Task OverAWebSocket_AServerWithoutASubprotocol_IsLeft()
+        {
+
+            var cpo     = Node(CPOLogin);
+            var server  = new WebSocketServer(HTTPPort: IPPort.Zero, RequireAuthentication: false, AutoStart: true);
+
+            cleanUps.Add(() => server.Shutdown(Wait: true));
+
+            var client  = new WWCPWebSocketClient(cpo,
+                                                  URL.Parse($"ws://127.0.0.1:{server.IPPort}/{CPOLogin}"),
+                                                  SecWebSocketProtocols:  [ "ocpi2.3.0" ],
+                                                  DisableWebSocketPings:  true);
+
+            cleanUps.Add(() => client.Close());
+
+            var closed  = new TaskCompletionSource<WebSocketFrame.ClosingStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            server.OnCloseMessageReceived += (timestamp, webSocketServer, connection, frame, eventTrackingId, statusCode, reason, cancellationToken) => {
+                closed.TrySetResult(statusCode);
+                return Task.CompletedTask;
+            };
+
+            await cpo.ConnectWebSocketClient(client, HubId);
+
+            Assert.That(await closed.Task.WaitAsync(TimeSpan.FromSeconds(10)),  Is.EqualTo(WebSocketFrame.ClosingStatusCode.ProtocolError));
+            Assert.That(cpo.Messaging.LineTo(HubId),                            Is.Null, "There is no line of OCPI.");
 
         }
 

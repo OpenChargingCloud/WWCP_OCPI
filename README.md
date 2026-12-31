@@ -90,7 +90,10 @@ Beside OCPI over HTTP, two parties may speak OCPI over a WebSocket or over
 SSH, as OCPP is spoken: `OCPINetworkingNode` connects and is connected to
 over the subprotocols `ocpi2.1.1`, `ocpi2.2.1` and `ocpi2.3.0` - each with a
 `...cbor` form, whose messages are CBOR in binary frames - and the SSH
-subsystem `ocpi@open.charging.cloud` (`OCPIWireNames`).
+subsystem `ocpi@open.charging.cloud` (`OCPIWireNames`). Without one of these
+subprotocols nobody knows which version is spoken: a server refuses a client
+that offers none, and a client closes a connection whose server agrees on none
+with `1002`.
 
 What goes over the line are the modules of OCPI as messages
 (`OCPIMessaging`), in the frames of OCPP-J:
@@ -105,9 +108,20 @@ A request is answered over the line it came by, by what is registered for its
 action in the version of OCPI the line speaks; a request sent waits for its
 answer, or for a timeout. Who sent it is not a token but the party of the
 login of the connection, which the node says (`OCPIMessaging.PartyOf`). The
-error codes are `NotImplemented`, `FormationViolation`, `SecurityError`,
-`NotFound` and `InternalError` from the far end, and `Unreachable`,
-`TransmissionFailed`, `Timeout` and `WrongVersion` from the sender itself.
+error codes are `NotImplemented`, `AmbiguousAction`, `FormationViolation`,
+`SecurityError`, `NotFound` and `InternalError` from the far end, and
+`Unreachable`, `TransmissionFailed`, `Timeout` and `WrongVersion` from the
+sender itself.
+
+An action may name its version, or its namespace and its version:
+`GetClientInfos.v2.3.0` and `ocpi.GetClientInfos.v2.3.0` are `GetClientInfos`
+on a line of 2.3.0 (`OCPIActionName`). A line carries the actions of its own
+version alone; those of another one are `NotImplemented`, with the `versions`
+there are in the details.
+
+In 2.3.0, an object whose `last_updated` is more than five minutes ahead is a
+`FormationViolation`: it would keep back every later change. This is checked
+for messages, and not for what comes over HTTP.
 
 Every server and client of the node is wired to its messaging as it is
 attached or connects, and unwired as it is detached or let go of: a server

@@ -22,6 +22,7 @@ using System.Security.Authentication;
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.DNS;
+using org.GraphDefined.Vanaheimr.Hermod.SSH;
 using org.GraphDefined.Vanaheimr.Hermod.TCP;
 
 using cloud.charging.open.protocols.WWCP;
@@ -115,7 +116,14 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             base.WireWebSocketClient(WebSocketClient);
 
             if (WebSocketClient is WWCPWebSocketClient webSocketClient)
+            {
+
+                // Which version of OCPI is spoken, only the subprotocol says.
+                webSocketClient.RequireSubprotocol = true;
+
                 Messaging.Wire(webSocketClient);
+
+            }
 
         }
 
@@ -241,11 +249,12 @@ namespace cloud.charging.open.protocols.OCPI.Transport
         #region AttachSshServer(Version, MaxMessageSize = null, PingEvery = null)
 
         /// <summary>
-        /// Serve the given version of OCPI over the SSH subsystem of OCPI. The SSH
-        /// server is not this node's: hand the returned server's
-        /// <see cref="WWCPSshServer.Handler"/> to it - or, for several versions on
-        /// the one subsystem, the handler of their message servers routed by
-        /// subprotocol.
+        /// Serve the given version of OCPI over the SSH subsystem of OCPI, to
+        /// clients that offer it: one that offers no subprotocol is refused, as
+        /// only the subprotocol says which version is spoken. The SSH server is not
+        /// this node's: hand the returned server's <see cref="WWCPSshServer.Handler"/>
+        /// to it - or, for several versions on the one subsystem, the handler of
+        /// their message servers routed by subprotocol.
         /// </summary>
         /// <param name="Version">The version, as OCPI labels it: "2.2.1".</param>
         /// <param name="MaxMessageSize">The largest message taken and sent.</param>
@@ -257,10 +266,14 @@ namespace cloud.charging.open.protocols.OCPI.Transport
             => AttachSshServer(
                    new WWCPSshServer(
                        this,
-                       OCPIWireNames.SshSubsystem,
-                       OCPIWireNames.SubprotocolsOf(Version),
-                       MaxMessageSize,
-                       PingEvery
+                       new SshMessageServerOptions {
+                           Subsystem           = OCPIWireNames.SshSubsystem,
+                           Subprotocols        = OCPIWireNames.SubprotocolsOf(Version),
+                           RequireSubprotocol  = true,
+                           MaxMessageSizeIn    = MaxMessageSize ?? SshMessageFraming.DefaultMaxMessageSize,
+                           MaxMessageSizeOut   = MaxMessageSize ?? SshMessageFraming.DefaultMaxMessageSize,
+                           PingEvery           = PingEvery
+                       }
                    )
                );
 
