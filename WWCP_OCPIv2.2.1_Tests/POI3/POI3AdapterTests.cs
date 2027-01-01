@@ -143,7 +143,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.UnitTests.POI3
                     MinPrice:    new POI.ChargingPriceLimit(2.5m, 2.98m),
                     MaxPrice:    new POI.ChargingPriceLimit(50),
                     ValidFrom:   DateTimeOffset.Parse("2026-01-01T00:00:00Z"),
-                    ValidUntil:  DateTimeOffset.Parse("2027-01-01T00:00:00Z"),
+                    ValidUntil:  DateTimeOffset.Parse("2099-01-01T00:00:00Z"),
                     Created:     Created);
 
         private static POI.EVSE AnEVSE(Int32    MaxPower     = 22000,
@@ -474,7 +474,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.UnitTests.POI3
                 Assert.That(tariff.MinPrice,                                         Is.EqualTo(new Price(2.5m, 2.98m)));
                 Assert.That(tariff.MaxPrice,                                         Is.EqualTo(new Price(50, null)));
                 Assert.That(tariff.Start,                                            Is.EqualTo(DateTimeOffset.Parse("2026-01-01T00:00:00Z")));
-                Assert.That(tariff.End,                                              Is.EqualTo(DateTimeOffset.Parse("2027-01-01T00:00:00Z")));
+                Assert.That(tariff.End,                                              Is.EqualTo(DateTimeOffset.Parse("2099-01-01T00:00:00Z")));
                 Assert.That(tariff.TariffElements.ElementAt(2).TariffRestrictions?.Reservation,
                                                                                      Is.EqualTo(ReservationRestrictions.RESERVATION));
                 Assert.That(timed.TariffRestrictions?.MinPower,                      Is.EqualTo(3.7m));
