@@ -1,5 +1,5 @@
 ﻿/*
- * Copyright (c) 2015-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * Copyright (c) 2015-2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of WWCP OCPI <https://github.com/OpenChargingCloud/WWCP_OCPI>
  *
  * Licensed under the Apache License, Calendar 2.0 (the "License");

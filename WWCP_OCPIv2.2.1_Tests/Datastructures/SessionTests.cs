@@ -1,5 +1,5 @@
 ﻿/*
- * Copyright (c) 2015-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * Copyright (c) 2015-2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of WWCP OCPI <https://github.com/OpenChargingCloud/WWCP_OCPI>
  *
  * Licensed under the Affero GPL license, Version 3.0 (the "License");
@@ -113,7 +113,7 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.UnitTests.Datastructures
             Assert.That(json["id"].                              Value<String>(),  Is.EqualTo("Session0001"));
             Assert.That(json["start_date_time"].                 Value<String>(),  Is.EqualTo("2020-08-21T00:00:00.000Z"));
             Assert.That(json["end_date_time"].                   Value<String>(),  Is.EqualTo("2020-08-22T00:00:00.000Z"));
-            Assert.That(json["kwh"].                             Value<Decimal>(), Is.EqualTo(1.11));
+            Assert.That(json["kwh"].                             Value<Decimal>(), Is.EqualTo(1.11m));
             Assert.That(json["cdr_token"]["uid"].                Value<String>(),  Is.EqualTo("1234"));
             Assert.That(json["cdr_token"]["type"].               Value<String>(),  Is.EqualTo("RFID"));
             Assert.That(json["cdr_token"]["contract_id"].        Value<String>(),  Is.EqualTo("Contract0815"));
@@ -125,8 +125,8 @@ namespace cloud.charging.open.protocols.OCPIv2_2_1.UnitTests.Datastructures
             Assert.That(json["meter_id"].                        Value<String>(),  Is.EqualTo("Meter0001"));
             Assert.That(json["currency"].                        Value<String>(),  Is.EqualTo("EUR"));
             //ClassicAssert.AreEqual("Stadtwerke Jena-Ost",             JSON["charging_periods"]["xxx"].Value<String>());
-            Assert.That(json["total_cost"]["excl_vat"].          Value<Decimal>(), Is.EqualTo(1.12));
-            Assert.That(json["total_cost"]["incl_vat"].          Value<Decimal>(), Is.EqualTo(2.24));
+            Assert.That(json["total_cost"]["excl_vat"].          Value<Decimal>(), Is.EqualTo(1.12m));
+            Assert.That(json["total_cost"]["incl_vat"].          Value<Decimal>(), Is.EqualTo(2.24m));
             Assert.That(json["status"].                          Value<String>(),  Is.EqualTo("ACTIVE"));
             Assert.That(json["last_updated"].                    Value<String>(),  Is.EqualTo("2020-09-21T00:00:00.000Z"));
 

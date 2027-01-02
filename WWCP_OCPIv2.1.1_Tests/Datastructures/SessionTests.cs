@@ -1,5 +1,5 @@
 ﻿/*
- * Copyright (c) 2015-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * Copyright (c) 2015-2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of WWCP OCPI <https://github.com/OpenChargingCloud/WWCP_OCPI>
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -382,7 +382,7 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1.UnitTests.Datastructures
             Assert.That(json["id"]?.                              Value<String>(),  Is.EqualTo("Session0001"));
             Assert.That(json["start_datetime"]?.                  Value<String>(),  Is.EqualTo("2020-08-21T00:00:00.000Z"));
             Assert.That(json["end_datetime"]?.                    Value<String>(),  Is.EqualTo("2020-08-22T00:00:00.000Z"));
-            Assert.That(json["kwh"]?.                             Value<Decimal>(), Is.EqualTo(1.11));
+            Assert.That(json["kwh"]?.                             Value<Decimal>(), Is.EqualTo(1.11m));
             Assert.That(json["auth_id"]?.                         Value<String>(),  Is.EqualTo("1234"));
             Assert.That(json["auth_method"]?.                     Value<String>(),  Is.EqualTo("AUTH_REQUEST"));
             Assert.That(json["meter_id"]?.                        Value<String>(),  Is.EqualTo("Meter0001"));
@@ -391,7 +391,7 @@ namespace cloud.charging.open.protocols.OCPIv2_1_1.UnitTests.Datastructures
             //ClassicAssert.AreEqual("LOC0001",                         json["location_id"]?.                     Value<String>());
             // charging_periods
 
-            Assert.That(json["total_cost"]?.                      Value<Decimal>(), Is.EqualTo(1.12));
+            Assert.That(json["total_cost"]?.                      Value<Decimal>(), Is.EqualTo(1.12m));
             Assert.That(json["status"]?.                          Value<String>(),  Is.EqualTo("ACTIVE"));
             Assert.That(json["last_updated"]?.                    Value<String>(),  Is.EqualTo("2020-09-21T00:00:00.000Z"));
 
